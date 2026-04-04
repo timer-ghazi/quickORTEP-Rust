@@ -1,1 +1,208 @@
-// placeholder
+use super::canvas::Canvas;
+use super::config::RenderConfig;
+use super::ortep::OrtepMolecule;
+use super::projection::ViewState;
+use super::zobjects::{z_sort, ZObject};
+use nalgebra::Vector3;
+
+pub fn render(
+    molecule: &OrtepMolecule,
+    view: &ViewState,
+    config: &RenderConfig,
+) -> Vec<ZObject> {
+    let rot = view.rotation_matrix();
+    let mut objects = Vec::new();
+
+    for (i, atom) in molecule.atoms.iter().enumerate() {
+        let p = rot * Vector3::new(atom.x, atom.y, atom.z);
+        let screen_x = p.x * view.scale + view.offset_x;
+        let screen_y = p.y * view.scale + view.offset_y;
+        let z = p.z;
+
+        let radius = (atom.covalent_radius * config.atom_scale * view.scale)
+            .max(config.atom_min_radius_px);
+
+        objects.push(ZObject::Atom {
+            cx: screen_x,
+            cy: screen_y,
+            radius,
+            z,
+            color: atom.color,
+            border_color: config.border_color,
+            atom_index: i,
+            covalent_radius_screen: atom.covalent_radius * view.scale,
+            label: None,
+        });
+    }
+
+    for bond in &molecule.bonds {
+        let a1 = &molecule.atoms[bond.atom1];
+        let a2 = &molecule.atoms[bond.atom2];
+
+        let p1 = rot * Vector3::new(a1.x, a1.y, a1.z);
+        let p2 = rot * Vector3::new(a2.x, a2.y, a2.z);
+
+        let sx1 = p1.x * view.scale + view.offset_x;
+        let sy1 = p1.y * view.scale + view.offset_y;
+        let sx2 = p2.x * view.scale + view.offset_x;
+        let sy2 = p2.y * view.scale + view.offset_y;
+
+        let bond_color = match bond.kind {
+            super::ortep::BondKind::Covalent => config.covalent_bond_color,
+            super::ortep::BondKind::Nci => config.nci_bond_color,
+            super::ortep::BondKind::Ts => config.ts_bond_color,
+            super::ortep::BondKind::Distance => config.distance_bond_color,
+        };
+
+        let base_thickness = match bond.kind {
+            super::ortep::BondKind::Covalent => config.covalent_thickness,
+            super::ortep::BondKind::Nci => config.covalent_thickness * config.nci_thickness_ratio,
+            super::ortep::BondKind::Ts => config.ts_thickness,
+            super::ortep::BondKind::Distance => config.distance_thickness,
+        };
+
+        let segments = super::bond_renderer::segment_bond(
+            [sx1, sy1, p1.z],
+            [sx2, sy2, p2.z],
+            a1.covalent_radius * config.atom_scale * view.scale,
+            a2.covalent_radius * config.atom_scale * view.scale,
+            base_thickness * view.scale,
+            config.segment_length * view.scale,
+            config.min_taper,
+            config.taper_range,
+            bond_color,
+            (bond.atom1, bond.atom2),
+            bond.kind == super::ortep::BondKind::Nci,
+        );
+
+        objects.extend(segments);
+    }
+
+    z_sort(&mut objects);
+    objects
+}
+
+pub fn draw_all(
+    objects: &[ZObject],
+    canvas: &mut dyn Canvas,
+    config: &RenderConfig,
+    scale: f64,
+) {
+    for obj in objects {
+        match obj {
+            ZObject::Atom {
+                cx, cy, radius, color, border_color, ..
+            } => {
+                canvas.draw_filled_circle(*cx, *cy, *radius, *color);
+
+                let border_px = (config.atom_border_thickness * scale).max(1.0);
+                canvas.draw_circle_border(*cx, *cy, *radius, *border_color, border_px);
+
+                let arc_thickness = (border_px * 0.8).max(1.0);
+                let flatten = config.meridian_flatten;
+                let r = *radius;
+
+                canvas.draw_arc(*cx, *cy, r, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
+                canvas.draw_arc(*cx, *cy, r * flatten, r, 270.0, 450.0, arc_thickness, *border_color);
+            }
+            ZObject::Segment {
+                x1, y1, x2, y2, thickness, color, ..
+            } => {
+                canvas.draw_line(*x1, *y1, *x2, *y2, *thickness, *color);
+            }
+            ZObject::ArrowHead {
+                points, color, filled, ..
+            } => {
+                if *filled {
+                    canvas.draw_filled_triangle(*points, *color);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chem::atom::Atom;
+    use crate::chem::molecule::Molecule;
+    use crate::render::ortep::OrtepMolecule;
+
+    fn water_ortep() -> OrtepMolecule {
+        let atoms = vec![
+            Atom::new("O", 0.0, 0.0, 0.1173),
+            Atom::new("H", 0.0, 0.7572, -0.4692),
+            Atom::new("H", 0.0, -0.7572, -0.4692),
+        ];
+        let mol = Molecule::from_atoms("water", atoms);
+        OrtepMolecule::from_molecule(&mol)
+    }
+
+    #[test]
+    fn test_render_produces_zobjects() {
+        let ortep = water_ortep();
+        let view = ViewState::new(700, 700);
+        let config = RenderConfig::default();
+        let objects = render(&ortep, &view, &config);
+        assert_eq!(objects.len(), 3);
+    }
+
+    #[test]
+    fn test_render_atom_positions() {
+        let ortep = water_ortep();
+        let view = ViewState::new(700, 700);
+        let config = RenderConfig::default();
+        let objects = render(&ortep, &view, &config);
+        for obj in &objects {
+            if let ZObject::Atom { cx, cy, .. } = obj {
+                assert!(*cx > 0.0 && *cx < 700.0);
+                assert!(*cy > 0.0 && *cy < 700.0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_render_sorted_by_z() {
+        let ortep = water_ortep();
+        let view = ViewState::new(700, 700);
+        let config = RenderConfig::default();
+        let objects = render(&ortep, &view, &config);
+        for i in 1..objects.len() {
+            assert!(objects[i - 1].z() <= objects[i].z());
+        }
+    }
+
+    #[test]
+    fn test_render_atom_radius() {
+        let ortep = water_ortep();
+        let view = ViewState::new(700, 700);
+        let config = RenderConfig::default();
+        let objects = render(&ortep, &view, &config);
+        for obj in &objects {
+            if let ZObject::Atom { radius, .. } = obj {
+                assert!(*radius >= config.atom_min_radius_px);
+            }
+        }
+    }
+
+    #[test]
+    fn test_render_with_bonds() {
+        let atoms = vec![
+            Atom::new("O", 0.0, 0.0, 0.0),
+            Atom::new("H", 1.0, 0.0, 0.0),
+        ];
+        let mut mol = Molecule::from_atoms("test", atoms);
+        mol.bond_matrix[0][1] = 1.0;
+        mol.bond_matrix[1][0] = 1.0;
+        let ortep = OrtepMolecule::from_molecule(&mol);
+        assert_eq!(ortep.bonds.len(), 1);
+
+        let view = ViewState::new(700, 700);
+        let config = RenderConfig::default();
+        let objects = render(&ortep, &view, &config);
+        let atom_count = objects.iter().filter(|o| matches!(o, ZObject::Atom { .. })).count();
+        let seg_count = objects.iter().filter(|o| matches!(o, ZObject::Segment { .. })).count();
+        assert_eq!(atom_count, 2);
+        assert!(seg_count > 0);
+    }
+}
