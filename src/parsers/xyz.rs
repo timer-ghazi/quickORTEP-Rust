@@ -15,7 +15,7 @@ fn parse_energy(comment: &str) -> Option<f64> {
     // Try labeled patterns: "Energy= value" or "E= value"
     for prefix in &["Energy=", "energy=", "E=", "e="] {
         if let Some(rest) = trimmed.strip_prefix(prefix) {
-            if let Ok(val) = rest.trim().split_whitespace().next()?.parse::<f64>() {
+            if let Ok(val) = rest.split_whitespace().next()?.parse::<f64>() {
                 return Some(val);
             }
         }

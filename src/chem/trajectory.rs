@@ -14,7 +14,7 @@ pub enum EnergyUnit {
 
 impl EnergyUnit {
     /// Conversion factor FROM Hartree TO this unit.
-    pub fn from_hartree_factor(&self) -> f64 {
+    pub fn to_hartree_factor(self) -> f64 {
         match self {
             EnergyUnit::Hartree => 1.0,
             EnergyUnit::KcalPerMol => 627.5094740631,
@@ -79,7 +79,7 @@ impl Trajectory {
 
     /// Get all energies converted to the specified unit, relative to the minimum.
     pub fn energy_trajectory(&self, unit: EnergyUnit) -> Vec<Option<f64>> {
-        let factor = unit.from_hartree_factor();
+        let factor = unit.to_hartree_factor();
 
         // Find minimum energy for normalization
         let min_energy = self
