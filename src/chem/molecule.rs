@@ -98,6 +98,7 @@ impl Molecule {
     }
 
     /// Compute the NxN pairwise distance matrix.
+    #[allow(clippy::needless_range_loop)]
     pub fn distance_matrix(&self) -> Vec<Vec<f64>> {
         let n = self.atoms.len();
         let mut dmat = vec![vec![0.0; n]; n];
