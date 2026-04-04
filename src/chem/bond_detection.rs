@@ -1,6 +1,5 @@
 use super::elements;
 use super::molecule::Molecule;
-use std::collections::HashMap;
 
 pub const DEFAULT_TOLERANCE: f64 = 0.3;
 
@@ -42,8 +41,8 @@ pub fn detect_fragments(molecule: &mut Molecule) {
             }
             visited[atom] = true;
             fragment.push(atom);
-            for j in 0..n {
-                if !visited[j] && molecule.bond_matrix[atom][j] > 0.0 {
+            for (j, &is_visited) in visited.iter().enumerate().take(n) {
+                if !is_visited && molecule.bond_matrix[atom][j] > 0.0 {
                     stack.push(j);
                 }
             }

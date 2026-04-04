@@ -104,6 +104,24 @@ impl X11Backend {
     pub fn poll_event(&self) -> Result<Option<Event>, x11rb::errors::ConnectionError> {
         self.conn.poll_for_event()
     }
+
+    /// Look up a keysym from a keycode using the X11 keyboard mapping.
+    pub fn keycode_to_keysym(&self, keycode: u8) -> u32 {
+        let reply = self.conn.get_keyboard_mapping(keycode, 1);
+        match reply {
+            Ok(cookie) => match cookie.reply() {
+                Ok(mapping) => {
+                    if let Some(&keysym) = mapping.keysyms.first() {
+                        keysym
+                    } else {
+                        0
+                    }
+                }
+                Err(_) => 0,
+            },
+            Err(_) => 0,
+        }
+    }
 }
 
 impl Canvas for X11Backend {
