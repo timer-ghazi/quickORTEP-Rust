@@ -6,3 +6,5 @@ pub mod parsers;
 pub mod render;
 #[allow(dead_code)]
 pub mod command;
+#[allow(dead_code)]
+pub mod input;

@@ -1,0 +1,111 @@
+use crate::command::{Axis, Command};
+
+const MOUSE_ROTATION_SENSITIVITY: f64 = 0.5;
+const MOUSE_ZOOM_FACTOR: f64 = 1.1;
+
+#[derive(Debug, Default)]
+pub struct MouseState {
+    pub dragging: bool,
+    pub last_x: i16,
+    pub last_y: i16,
+    pub button: u8,
+    pub shift: bool,
+}
+
+pub fn handle_button_press(state: &mut MouseState, x: i16, y: i16, button: u8, shift: bool) -> Option<Command> {
+    match button {
+        4 => return Some(Command::Zoom { factor: MOUSE_ZOOM_FACTOR }),
+        5 => return Some(Command::Zoom { factor: 1.0 / MOUSE_ZOOM_FACTOR }),
+        _ => {}
+    }
+    state.dragging = true;
+    state.last_x = x;
+    state.last_y = y;
+    state.button = button;
+    state.shift = shift;
+    None
+}
+
+pub fn handle_button_release(state: &mut MouseState) {
+    state.dragging = false;
+}
+
+pub fn handle_motion(state: &mut MouseState, x: i16, y: i16) -> Option<Command> {
+    if !state.dragging {
+        return None;
+    }
+    let dx = (x - state.last_x) as f64;
+    let dy = (y - state.last_y) as f64;
+    state.last_x = x;
+    state.last_y = y;
+
+    if dx.abs() < 0.5 && dy.abs() < 0.5 {
+        return None;
+    }
+
+    match state.button {
+        1 if state.shift => Some(Command::Rotate { axis: Axis::Z, degrees: dx * MOUSE_ROTATION_SENSITIVITY }),
+        1 => {
+            if dx.abs() > dy.abs() {
+                Some(Command::Rotate { axis: Axis::Y, degrees: dx * MOUSE_ROTATION_SENSITIVITY })
+            } else {
+                Some(Command::Rotate { axis: Axis::X, degrees: dy * MOUSE_ROTATION_SENSITIVITY })
+            }
+        }
+        2 => Some(Command::Rotate { axis: Axis::Z, degrees: dx * MOUSE_ROTATION_SENSITIVITY }),
+        3 => Some(Command::Pan { dx, dy }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_scroll_zoom_in() {
+        let mut s = MouseState::default();
+        assert!(matches!(handle_button_press(&mut s, 0, 0, 4, false), Some(Command::Zoom { factor }) if factor > 1.0));
+    }
+
+    #[test]
+    fn test_scroll_zoom_out() {
+        let mut s = MouseState::default();
+        assert!(matches!(handle_button_press(&mut s, 0, 0, 5, false), Some(Command::Zoom { factor }) if factor < 1.0));
+    }
+
+    #[test]
+    fn test_left_drag_rotate() {
+        let mut s = MouseState::default();
+        handle_button_press(&mut s, 100, 100, 1, false);
+        assert!(matches!(handle_motion(&mut s, 120, 100), Some(Command::Rotate { axis: Axis::Y, .. })));
+    }
+
+    #[test]
+    fn test_right_drag_pan() {
+        let mut s = MouseState::default();
+        handle_button_press(&mut s, 100, 100, 3, false);
+        assert!(matches!(handle_motion(&mut s, 110, 105), Some(Command::Pan { dx, dy }) if dx == 10.0 && dy == 5.0));
+    }
+
+    #[test]
+    fn test_shift_left_drag_z_rotate() {
+        let mut s = MouseState::default();
+        handle_button_press(&mut s, 100, 100, 1, true);
+        assert!(matches!(handle_motion(&mut s, 120, 100), Some(Command::Rotate { axis: Axis::Z, .. })));
+    }
+
+    #[test]
+    fn test_no_motion_without_drag() {
+        let mut s = MouseState::default();
+        assert!(handle_motion(&mut s, 100, 100).is_none());
+    }
+
+    #[test]
+    fn test_button_release() {
+        let mut s = MouseState::default();
+        handle_button_press(&mut s, 100, 100, 1, false);
+        handle_button_release(&mut s);
+        assert!(handle_motion(&mut s, 120, 100).is_none());
+    }
+}

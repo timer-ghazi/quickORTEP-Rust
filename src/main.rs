@@ -8,6 +8,8 @@ mod render;
 mod backend;
 #[allow(dead_code)]
 mod command;
+#[allow(dead_code)]
+mod input;
 
 use render::canvas::Canvas;
 use render::color::Color;
