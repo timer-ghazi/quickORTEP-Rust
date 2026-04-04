@@ -1,4 +1,3 @@
-use crate::chem::atom::Atom;
 use crate::chem::elements;
 use crate::chem::molecule::Molecule;
 use super::color::Color;
@@ -83,6 +82,7 @@ impl OrtepMolecule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chem::atom::Atom;
 
     fn water_molecule() -> Molecule {
         let atoms = vec![
