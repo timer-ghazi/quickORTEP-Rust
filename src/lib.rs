@@ -4,3 +4,5 @@ pub mod chem;
 pub mod parsers;
 #[allow(dead_code)]
 pub mod render;
+#[allow(dead_code)]
+pub mod command;

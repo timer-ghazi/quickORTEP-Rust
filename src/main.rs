@@ -6,6 +6,8 @@ mod parsers;
 mod render;
 #[allow(dead_code)]
 mod backend;
+#[allow(dead_code)]
+mod command;
 
 use render::canvas::Canvas;
 use render::color::Color;
