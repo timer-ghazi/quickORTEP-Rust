@@ -1,10 +1,12 @@
 use crate::command::{Axis, Command};
 
-const ROTATION_INCREMENT: f64 = 5.0;
-const PAN_INCREMENT: f64 = 10.0;
-const KEY_ZOOM_FACTOR: f64 = 1.05;
-
-pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
+pub fn keysym_to_command(
+    keysym: u32,
+    shift: bool,
+    rotation_deg: f64,
+    pan_px: f64,
+    zoom_factor: f64,
+) -> Option<Command> {
     const XK_H: u32 = 0x68;
     const XK_J: u32 = 0x6a;
     const XK_K: u32 = 0x6b;
@@ -58,29 +60,29 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
     const XK_GREATER: u32 = 0x3e;
 
     match keysym {
-        XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -ROTATION_INCREMENT }),
-        XK_L if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: ROTATION_INCREMENT }),
-        XK_J if !shift => Some(Command::Rotate { axis: Axis::X, degrees: ROTATION_INCREMENT }),
-        XK_K if !shift => Some(Command::Rotate { axis: Axis::X, degrees: -ROTATION_INCREMENT }),
-        XK_U => Some(Command::Rotate { axis: Axis::Z, degrees: -ROTATION_INCREMENT }),
-        XK_O => Some(Command::Rotate { axis: Axis::Z, degrees: ROTATION_INCREMENT }),
+        XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -rotation_deg }),
+        XK_L if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: rotation_deg }),
+        XK_J if !shift => Some(Command::Rotate { axis: Axis::X, degrees: rotation_deg }),
+        XK_K if !shift => Some(Command::Rotate { axis: Axis::X, degrees: -rotation_deg }),
+        XK_U => Some(Command::Rotate { axis: Axis::Z, degrees: -rotation_deg }),
+        XK_O => Some(Command::Rotate { axis: Axis::Z, degrees: rotation_deg }),
 
-        XK_LEFT if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -ROTATION_INCREMENT }),
-        XK_RIGHT if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: ROTATION_INCREMENT }),
-        XK_DOWN if !shift => Some(Command::Rotate { axis: Axis::X, degrees: ROTATION_INCREMENT }),
-        XK_UP if !shift => Some(Command::Rotate { axis: Axis::X, degrees: -ROTATION_INCREMENT }),
-        XK_LEFT if shift => Some(Command::Pan { dx: -PAN_INCREMENT, dy: 0.0 }),
-        XK_RIGHT if shift => Some(Command::Pan { dx: PAN_INCREMENT, dy: 0.0 }),
-        XK_DOWN if shift => Some(Command::Pan { dx: 0.0, dy: PAN_INCREMENT }),
-        XK_UP if shift => Some(Command::Pan { dx: 0.0, dy: -PAN_INCREMENT }),
+        XK_LEFT if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -rotation_deg }),
+        XK_RIGHT if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: rotation_deg }),
+        XK_DOWN if !shift => Some(Command::Rotate { axis: Axis::X, degrees: rotation_deg }),
+        XK_UP if !shift => Some(Command::Rotate { axis: Axis::X, degrees: -rotation_deg }),
+        XK_LEFT if shift => Some(Command::Pan { dx: -pan_px, dy: 0.0 }),
+        XK_RIGHT if shift => Some(Command::Pan { dx: pan_px, dy: 0.0 }),
+        XK_DOWN if shift => Some(Command::Pan { dx: 0.0, dy: pan_px }),
+        XK_UP if shift => Some(Command::Pan { dx: 0.0, dy: -pan_px }),
 
-        XK_H_UPPER => Some(Command::Pan { dx: -PAN_INCREMENT, dy: 0.0 }),
-        XK_L_UPPER => Some(Command::Pan { dx: PAN_INCREMENT, dy: 0.0 }),
-        XK_J_UPPER => Some(Command::Pan { dx: 0.0, dy: PAN_INCREMENT }),
-        XK_K_UPPER => Some(Command::Pan { dx: 0.0, dy: -PAN_INCREMENT }),
+        XK_H_UPPER => Some(Command::Pan { dx: -pan_px, dy: 0.0 }),
+        XK_L_UPPER => Some(Command::Pan { dx: pan_px, dy: 0.0 }),
+        XK_J_UPPER => Some(Command::Pan { dx: 0.0, dy: pan_px }),
+        XK_K_UPPER => Some(Command::Pan { dx: 0.0, dy: -pan_px }),
 
-        XK_N => Some(Command::Zoom { factor: KEY_ZOOM_FACTOR }),
-        XK_M => Some(Command::Zoom { factor: 1.0 / KEY_ZOOM_FACTOR }),
+        XK_N => Some(Command::Zoom { factor: zoom_factor }),
+        XK_M => Some(Command::Zoom { factor: 1.0 / zoom_factor }),
 
         XK_D => Some(Command::ToggleHydrogens),
         XK_NUMBERSIGN => Some(Command::ToggleLabels),
@@ -135,52 +137,52 @@ mod tests {
 
     #[test]
     fn test_rotation_hjkl() {
-        assert!(matches!(keysym_to_command(0x68, false), Some(Command::Rotate { axis: Axis::Y, degrees }) if degrees < 0.0));
-        assert!(matches!(keysym_to_command(0x6c, false), Some(Command::Rotate { axis: Axis::Y, degrees }) if degrees > 0.0));
-        assert!(matches!(keysym_to_command(0x6a, false), Some(Command::Rotate { axis: Axis::X, degrees }) if degrees > 0.0));
-        assert!(matches!(keysym_to_command(0x6b, false), Some(Command::Rotate { axis: Axis::X, degrees }) if degrees < 0.0));
+        assert!(matches!(keysym_to_command(0x68, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::Y, degrees }) if degrees < 0.0));
+        assert!(matches!(keysym_to_command(0x6c, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::Y, degrees }) if degrees > 0.0));
+        assert!(matches!(keysym_to_command(0x6a, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::X, degrees }) if degrees > 0.0));
+        assert!(matches!(keysym_to_command(0x6b, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::X, degrees }) if degrees < 0.0));
     }
 
     #[test]
     fn test_rotation_uo() {
-        assert!(matches!(keysym_to_command(0x75, false), Some(Command::Rotate { axis: Axis::Z, .. })));
-        assert!(matches!(keysym_to_command(0x6f, false), Some(Command::Rotate { axis: Axis::Z, .. })));
+        assert!(matches!(keysym_to_command(0x75, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::Z, .. })));
+        assert!(matches!(keysym_to_command(0x6f, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::Z, .. })));
     }
 
     #[test]
     fn test_pan_shifted() {
-        assert!(matches!(keysym_to_command(0x48, false), Some(Command::Pan { dx, .. }) if dx < 0.0));
-        assert!(matches!(keysym_to_command(0x4c, false), Some(Command::Pan { dx, .. }) if dx > 0.0));
+        assert!(matches!(keysym_to_command(0x48, false, 5.0, 10.0, 1.05), Some(Command::Pan { dx, .. }) if dx < 0.0));
+        assert!(matches!(keysym_to_command(0x4c, false, 5.0, 10.0, 1.05), Some(Command::Pan { dx, .. }) if dx > 0.0));
     }
 
     #[test]
     fn test_zoom() {
-        assert!(matches!(keysym_to_command(0x6e, false), Some(Command::Zoom { factor }) if factor > 1.0));
-        assert!(matches!(keysym_to_command(0x6d, false), Some(Command::Zoom { factor }) if factor < 1.0));
+        assert!(matches!(keysym_to_command(0x6e, false, 5.0, 10.0, 1.05), Some(Command::Zoom { factor }) if factor > 1.0));
+        assert!(matches!(keysym_to_command(0x6d, false, 5.0, 10.0, 1.05), Some(Command::Zoom { factor }) if factor < 1.0));
     }
 
     #[test]
     fn test_trajectory_navigation() {
-        assert!(matches!(keysym_to_command(0x5d, false), Some(Command::NextFrame)));
-        assert!(matches!(keysym_to_command(0x5b, false), Some(Command::PrevFrame)));
-        assert!(matches!(keysym_to_command(0x7d, false), Some(Command::LastFrame)));
-        assert!(matches!(keysym_to_command(0x7b, false), Some(Command::FirstFrame)));
+        assert!(matches!(keysym_to_command(0x5d, false, 5.0, 10.0, 1.05), Some(Command::NextFrame)));
+        assert!(matches!(keysym_to_command(0x5b, false, 5.0, 10.0, 1.05), Some(Command::PrevFrame)));
+        assert!(matches!(keysym_to_command(0x7d, false, 5.0, 10.0, 1.05), Some(Command::LastFrame)));
+        assert!(matches!(keysym_to_command(0x7b, false, 5.0, 10.0, 1.05), Some(Command::FirstFrame)));
     }
 
     #[test]
     fn test_quit() {
-        assert!(matches!(keysym_to_command(0x71, false), Some(Command::Quit)));
-        assert!(matches!(keysym_to_command(0xff1b, false), Some(Command::Quit)));
+        assert!(matches!(keysym_to_command(0x71, false, 5.0, 10.0, 1.05), Some(Command::Quit)));
+        assert!(matches!(keysym_to_command(0xff1b, false, 5.0, 10.0, 1.05), Some(Command::Quit)));
     }
 
     #[test]
     fn test_unknown_key() {
-        assert!(keysym_to_command(0x9999, false).is_none());
+        assert!(keysym_to_command(0x9999, false, 5.0, 10.0, 1.05).is_none());
     }
 
     #[test]
     fn test_arrow_keys() {
-        assert!(matches!(keysym_to_command(0xff51, false), Some(Command::Rotate { axis: Axis::Y, .. })));
-        assert!(matches!(keysym_to_command(0xff51, true), Some(Command::Pan { .. })));
+        assert!(matches!(keysym_to_command(0xff51, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::Y, .. })));
+        assert!(matches!(keysym_to_command(0xff51, true, 5.0, 10.0, 1.05), Some(Command::Pan { .. })));
     }
 }

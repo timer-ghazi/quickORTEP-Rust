@@ -1,9 +1,6 @@
 use crate::command::{Axis, Command};
 use crate::ui::selection::SelectMode;
 
-const MOUSE_ROTATION_SENSITIVITY: f64 = 0.5;
-const MOUSE_ZOOM_FACTOR: f64 = 1.1;
-const CLICK_THRESHOLD: f64 = 3.0;
 
 #[derive(Debug, Default)]
 pub struct MouseState {
@@ -17,10 +14,13 @@ pub struct MouseState {
     pub moved: bool,
 }
 
-pub fn handle_button_press(state: &mut MouseState, x: i16, y: i16, button: u8, shift: bool) -> Option<Command> {
+pub fn handle_button_press(
+    state: &mut MouseState, x: i16, y: i16, button: u8, shift: bool,
+    zoom_factor: f64,
+) -> Option<Command> {
     match button {
-        4 => return Some(Command::Zoom { factor: MOUSE_ZOOM_FACTOR }),
-        5 => return Some(Command::Zoom { factor: 1.0 / MOUSE_ZOOM_FACTOR }),
+        4 => return Some(Command::Zoom { factor: zoom_factor }),
+        5 => return Some(Command::Zoom { factor: 1.0 / zoom_factor }),
         _ => {}
     }
     state.dragging = true;
@@ -49,7 +49,12 @@ pub fn handle_button_release(state: &mut MouseState) -> Option<Command> {
     None
 }
 
-pub fn handle_motion(state: &mut MouseState, x: i16, y: i16) -> Option<Command> {
+pub fn handle_motion(
+    state: &mut MouseState, x: i16, y: i16,
+    rotation_sensitivity: f64,
+) -> Option<Command> {
+    const CLICK_THRESHOLD: f64 = 3.0;
+
     if !state.dragging {
         return None;
     }
@@ -74,15 +79,15 @@ pub fn handle_motion(state: &mut MouseState, x: i16, y: i16) -> Option<Command> 
     }
 
     match state.button {
-        1 if state.shift => Some(Command::Rotate { axis: Axis::Z, degrees: dx * MOUSE_ROTATION_SENSITIVITY }),
+        1 if state.shift => Some(Command::Rotate { axis: Axis::Z, degrees: dx * rotation_sensitivity }),
         1 => {
             if dx.abs() > dy.abs() {
-                Some(Command::Rotate { axis: Axis::Y, degrees: dx * MOUSE_ROTATION_SENSITIVITY })
+                Some(Command::Rotate { axis: Axis::Y, degrees: dx * rotation_sensitivity })
             } else {
-                Some(Command::Rotate { axis: Axis::X, degrees: dy * MOUSE_ROTATION_SENSITIVITY })
+                Some(Command::Rotate { axis: Axis::X, degrees: dy * rotation_sensitivity })
             }
         }
-        2 => Some(Command::Rotate { axis: Axis::Z, degrees: dx * MOUSE_ROTATION_SENSITIVITY }),
+        2 => Some(Command::Rotate { axis: Axis::Z, degrees: dx * rotation_sensitivity }),
         3 => Some(Command::Pan { dx, dy }),
         _ => None,
     }
@@ -95,37 +100,37 @@ mod tests {
     #[test]
     fn test_scroll_zoom_in() {
         let mut s = MouseState::default();
-        assert!(matches!(handle_button_press(&mut s, 0, 0, 4, false), Some(Command::Zoom { factor }) if factor > 1.0));
+        assert!(matches!(handle_button_press(&mut s, 0, 0, 4, false, 1.1), Some(Command::Zoom { factor }) if factor > 1.0));
     }
 
     #[test]
     fn test_scroll_zoom_out() {
         let mut s = MouseState::default();
-        assert!(matches!(handle_button_press(&mut s, 0, 0, 5, false), Some(Command::Zoom { factor }) if factor < 1.0));
+        assert!(matches!(handle_button_press(&mut s, 0, 0, 5, false, 1.1), Some(Command::Zoom { factor }) if factor < 1.0));
     }
 
     #[test]
     fn test_left_drag_rotate() {
         let mut s = MouseState::default();
-        handle_button_press(&mut s, 100, 100, 1, false);
-        handle_motion(&mut s, 120, 100); // trigger moved
-        let cmd = handle_motion(&mut s, 140, 100);
+        handle_button_press(&mut s, 100, 100, 1, false, 1.1);
+        handle_motion(&mut s, 120, 100, 0.5); // trigger moved
+        let cmd = handle_motion(&mut s, 140, 100, 0.5);
         assert!(matches!(cmd, Some(Command::Rotate { axis: Axis::Y, .. })));
     }
 
     #[test]
     fn test_right_drag_pan() {
         let mut s = MouseState::default();
-        handle_button_press(&mut s, 100, 100, 3, false);
-        handle_motion(&mut s, 115, 100); // trigger moved
-        let cmd = handle_motion(&mut s, 125, 105);
+        handle_button_press(&mut s, 100, 100, 3, false, 1.1);
+        handle_motion(&mut s, 115, 100, 0.5); // trigger moved
+        let cmd = handle_motion(&mut s, 125, 105, 0.5);
         assert!(matches!(cmd, Some(Command::Pan { .. })));
     }
 
     #[test]
     fn test_click_produces_select() {
         let mut s = MouseState::default();
-        handle_button_press(&mut s, 100, 100, 1, false);
+        handle_button_press(&mut s, 100, 100, 1, false, 1.1);
         let cmd = handle_button_release(&mut s);
         assert!(matches!(cmd, Some(Command::Select { x, y, mode }) if x == 100.0 && y == 100.0 && mode == SelectMode::Replace));
     }
@@ -133,7 +138,7 @@ mod tests {
     #[test]
     fn test_shift_click_toggle_select() {
         let mut s = MouseState::default();
-        handle_button_press(&mut s, 50, 50, 1, true);
+        handle_button_press(&mut s, 50, 50, 1, true, 1.1);
         let cmd = handle_button_release(&mut s);
         assert!(matches!(cmd, Some(Command::Select { mode: SelectMode::Toggle, .. })));
     }
@@ -141,8 +146,8 @@ mod tests {
     #[test]
     fn test_drag_no_select() {
         let mut s = MouseState::default();
-        handle_button_press(&mut s, 100, 100, 1, false);
-        handle_motion(&mut s, 120, 120);
+        handle_button_press(&mut s, 100, 100, 1, false, 1.1);
+        handle_motion(&mut s, 120, 120, 0.5);
         let cmd = handle_button_release(&mut s);
         assert!(cmd.is_none());
     }
@@ -150,6 +155,6 @@ mod tests {
     #[test]
     fn test_no_motion_without_drag() {
         let mut s = MouseState::default();
-        assert!(handle_motion(&mut s, 100, 100).is_none());
+        assert!(handle_motion(&mut s, 100, 100, 0.5).is_none());
     }
 }

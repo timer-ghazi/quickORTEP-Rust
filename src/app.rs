@@ -834,7 +834,12 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                 Event::KeyPress(ref e) => {
                     let shift = e.state.contains(KeyButMask::SHIFT);
                     let keysym = window.keycode_to_keysym(e.detail, shift);
-                    if let Some(cmd) = keyboard::keysym_to_command(keysym, shift) {
+                    if let Some(cmd) = keyboard::keysym_to_command(
+                        keysym, shift,
+                        app.config.rotation_increment_deg,
+                        app.config.pan_increment,
+                        app.config.key_zoom_factor,
+                    ) {
                         if matches!(cmd, Command::Quit) {
                             return;
                         }
@@ -845,6 +850,7 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     let shift = e.state.contains(KeyButMask::SHIFT);
                     if let Some(cmd) = mouse::handle_button_press(
                         &mut mouse_state, e.event_x, e.event_y, e.detail, shift,
+                        app.config.mouse_zoom_factor,
                     ) {
                         app.dispatch(cmd);
                     }
@@ -855,7 +861,10 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     }
                 }
                 Event::MotionNotify(ref e) => {
-                    if let Some(cmd) = mouse::handle_motion(&mut mouse_state, e.event_x, e.event_y) {
+                    if let Some(cmd) = mouse::handle_motion(
+                        &mut mouse_state, e.event_x, e.event_y,
+                        app.config.mouse_rotation_sensitivity,
+                    ) {
                         app.dispatch(cmd);
                     }
                 }
