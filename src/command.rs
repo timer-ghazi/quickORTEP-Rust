@@ -42,6 +42,19 @@ pub enum Command {
     // Orientation
     StandardOrientation,
 
+    // Bond editing
+    CycleBondType,
+    ToggleBond,
+    ToggleBondPropagation,
+    ClearBondEdits,
+
+    // Display
+    ToggleGrid,
+    ToggleAxes,
+
+    // File
+    ReloadFile,
+
     Quit,
     Redraw,
 }

@@ -43,6 +43,12 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
     const XK_T_LOWER: u32 = 0x74;
     const XK_S: u32 = 0x73;
     const XK_X: u32 = 0x78;
+    const XK_B_LOWER: u32 = 0x62;
+    const XK_B_UPPER: u32 = 0x42;
+    const XK_P_UPPER: u32 = 0x50;
+    const XK_G: u32 = 0x67;
+    const XK_A: u32 = 0x61;
+    const XK_R_UPPER: u32 = 0x52;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -ROTATION_INCREMENT }),
@@ -84,7 +90,7 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
 
         XK_Q | XK_ESCAPE => Some(Command::Quit),
 
-        XK_C => Some(Command::ClearSelection),
+        XK_C => Some(Command::ClearBondEdits),
         XK_QUESTION => Some(Command::ToggleHelp),
 
         XK_F_LOWER => Some(Command::ToggleFog),
@@ -96,6 +102,13 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
 
         XK_S => Some(Command::ExportSvg),
         XK_X => Some(Command::ExportXyz),
+
+        XK_B_LOWER => Some(Command::CycleBondType),
+        XK_B_UPPER => Some(Command::ToggleBond),
+        XK_P_UPPER => Some(Command::ToggleBondPropagation),
+        XK_G => Some(Command::ToggleGrid),
+        XK_A => Some(Command::ToggleAxes),
+        XK_R_UPPER => Some(Command::ReloadFile),
 
         _ => None,
     }
