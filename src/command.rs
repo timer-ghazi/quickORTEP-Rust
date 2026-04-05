@@ -35,6 +35,10 @@ pub enum Command {
     // Graph
     CycleGraph,
 
+    // Export
+    ExportSvg,
+    ExportXyz,
+
     Quit,
     Redraw,
 }

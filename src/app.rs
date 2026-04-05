@@ -10,6 +10,7 @@ use crate::input::keyboard;
 use crate::input::mouse::{self, MouseState};
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
+use crate::render::svg::SvgCanvas;
 use crate::render::config::RenderConfig;
 use crate::render::molecule_renderer;
 use crate::render::ortep::OrtepMolecule;
@@ -198,6 +199,12 @@ impl AppState {
                 self.graph.mode = self.graph.mode.next();
                 self.needs_redraw = true;
             }
+            Command::ExportSvg => {
+                self.export_svg();
+            }
+            Command::ExportXyz => {
+                self.export_xyz();
+            }
             Command::Quit | Command::Redraw => {}
         }
     }
@@ -291,6 +298,52 @@ impl AppState {
             }
             _ => {}
         }
+    }
+
+    fn export_svg(&mut self) {
+        let filename = format!("quickORTEP_export_frame_{:03}.svg", self.current_frame + 1);
+
+        let mut svg = SvgCanvas::new(700, 700);
+        let print_config = RenderConfig::print();
+
+        svg.clear(print_config.background);
+
+        let zobjects = molecule_renderer::render(&self.molecule, &self.view, &print_config);
+
+        molecule_renderer::draw_all(
+            &zobjects, &mut svg, &print_config, self.view.scale,
+            None,
+            Effects3DMode::Off,
+        );
+
+        match svg.write_to_file(&filename) {
+            Ok(()) => self.messages.info(&format!("SVG exported: {}", filename)),
+            Err(e) => self.messages.error(&format!("SVG export failed: {}", e)),
+        }
+        self.needs_redraw = true;
+    }
+
+    fn export_xyz(&mut self) {
+        let filename = format!("quickORTEP_frame_{:03}.xyz", self.current_frame + 1);
+
+        let mut content = String::new();
+        let atoms = &self.molecule.atoms;
+
+        content.push_str(&format!("{}\n", atoms.len()));
+        content.push_str(&format!("Exported from quickORTEP frame {}\n", self.current_frame + 1));
+
+        for atom in atoms {
+            content.push_str(&format!(
+                "{:2}  {:12.6}  {:12.6}  {:12.6}\n",
+                atom.symbol, atom.x, atom.y, atom.z
+            ));
+        }
+
+        match std::fs::write(&filename, &content) {
+            Ok(()) => self.messages.info(&format!("XYZ exported: {}", filename)),
+            Err(e) => self.messages.error(&format!("XYZ export failed: {}", e)),
+        }
+        self.needs_redraw = true;
     }
 
     fn go_to_frame(&mut self, index: usize) {

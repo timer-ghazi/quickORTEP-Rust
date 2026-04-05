@@ -41,6 +41,8 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
     const XK_PAREN_LEFT: u32 = 0x28;
     const XK_PAREN_RIGHT: u32 = 0x29;
     const XK_T_LOWER: u32 = 0x74;
+    const XK_S: u32 = 0x73;
+    const XK_X: u32 = 0x78;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -ROTATION_INCREMENT }),
@@ -91,6 +93,9 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
         XK_3 => Some(Command::Cycle3DEffects),
         XK_T_LOWER => Some(Command::CycleTheme),
         XK_P => Some(Command::CycleGraph),
+
+        XK_S => Some(Command::ExportSvg),
+        XK_X => Some(Command::ExportXyz),
 
         _ => None,
     }
