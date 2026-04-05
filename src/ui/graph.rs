@@ -1,5 +1,6 @@
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
+use crate::render::config::RenderConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GraphMode {
@@ -34,16 +35,18 @@ pub fn draw_energy_graph(
     canvas: &mut dyn Canvas,
     energies: &[Option<f64>],
     current_frame: usize,
-    axis_color: Color,
-    data_color: Color,
-    indicator_color: Color,
+    config: &RenderConfig,
 ) {
     if energies.is_empty() { return; }
 
+    let axis_color = config.graph_axis_color;
+    let data_color = config.graph_data_color;
+    let indicator_color = config.graph_indicator_color;
+
     let (cw, ch) = canvas.size();
-    let margin = 15.0;
-    let gw = 200.0;
-    let gh = 100.0;
+    let margin = config.graph_margin;
+    let gw = config.graph_width;
+    let gh = config.graph_height;
     let gx = cw as f64 - gw - margin;
     let gy = ch as f64 - gh - margin - 60.0;
 

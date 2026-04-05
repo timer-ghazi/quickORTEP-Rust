@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant, SystemTime};
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
+use crate::render::config::RenderConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MessageLevel {
@@ -31,7 +32,11 @@ impl Default for MessagePanel {
 
 impl MessagePanel {
     pub fn new() -> Self {
-        Self { messages: Vec::new(), max_messages: 3, expiry: Duration::from_secs(600) }
+        Self::new_with_max(3)
+    }
+
+    pub fn new_with_max(max_messages: usize) -> Self {
+        Self { messages: Vec::new(), max_messages, expiry: Duration::from_secs(600) }
     }
 
     pub fn push(&mut self, text: &str, level: MessageLevel) {
@@ -63,20 +68,20 @@ impl MessagePanel {
         self.messages.retain(|m| now.duration_since(m.created) < self.expiry);
     }
 
-    pub fn draw(&self, canvas: &mut dyn Canvas, info_color: Color) {
+    pub fn draw(&self, canvas: &mut dyn Canvas, config: &RenderConfig) {
         let (_w, h) = canvas.size();
-        let x = 10.0;
-        let mut y = h as f64 - 15.0;
-        let line_height = 15.0;
+        let x = config.hud_x;
+        let mut y = h as f64 - config.messages_y_offset;
+        let line_height = config.messages_line_spacing;
 
         for msg in self.messages.iter().rev() {
             let color = match msg.level {
-                MessageLevel::Info => info_color,
+                MessageLevel::Info => config.message_color,
                 MessageLevel::Warning => Color::new(255, 200, 0),
                 MessageLevel::Error => Color::new(255, 50, 50),
             };
             let display_text = format!("[{}] : {}", msg.timestamp, msg.text);
-            canvas.draw_text(x, y, &display_text, color, 12.0);
+            canvas.draw_text(x, y, &display_text, color, config.messages_font_size);
             y -= line_height;
         }
     }

@@ -1,5 +1,6 @@
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
+use crate::render::config::RenderConfig;
 use crate::render::effects::Effects3DMode;
 use crate::render::fog::FogState;
 use crate::ui::graph::GraphMode;
@@ -29,11 +30,11 @@ pub struct HudInfo<'a> {
 }
 
 /// Draw HUD. Returns the Y position of the topmost HUD line (for layout).
-#[allow(clippy::too_many_arguments)]
-pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, hud_color: Color) {
+pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, config: &RenderConfig) {
     let (_w, h) = canvas.size();
-    let x = 10.0;
-    let line_height = 15.0;
+    let hud_color = config.hud_color;
+    let x = config.hud_x;
+    let line_height = config.hud_line_spacing;
 
     // Build all HUD lines first, then position them
     let mut lines: Vec<(String, Color)> = Vec::new();
@@ -113,7 +114,7 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, hud_color: Color) {
 
     let mut y = start_y;
     for (text, color) in &lines {
-        canvas.draw_text(x, y, text, *color, 14.0);
+        canvas.draw_text(x, y, text, *color, config.hud_font_size);
         y += line_height;
     }
 }

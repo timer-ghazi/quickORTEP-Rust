@@ -85,7 +85,7 @@ impl AppState {
         let mut view = ViewState::new(config.window_width, config.window_height);
         fit_view(&ortep, &mut view, config.window_width, config.window_height);
 
-        let mut messages = MessagePanel::new();
+        let mut messages = MessagePanel::new_with_max(config.messages_max);
         messages.info(&format!(
             "Loaded {} ({} atoms, {} frames)",
             std::path::Path::new(file_path)
@@ -692,10 +692,10 @@ impl AppState {
             freq_data: self.trajectory.metadata.freq_data.as_ref(),
             message_count: self.messages.len(),
         };
-        hud::draw_hud(canvas, &hud_info, self.config.hud_color);
+        hud::draw_hud(canvas, &hud_info, &self.config);
 
         // Messages
-        self.messages.draw(canvas, self.config.message_color);
+        self.messages.draw(canvas, &self.config);
 
         // Graph
         if self.graph.mode == GraphMode::Energy {
@@ -704,9 +704,7 @@ impl AppState {
             );
             graph::draw_energy_graph(
                 canvas, &energies, self.current_frame,
-                self.config.graph_axis_color,
-                self.config.graph_data_color,
-                self.config.graph_indicator_color,
+                &self.config,
             );
         }
 
