@@ -1,7 +1,17 @@
 use super::color::Color;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeName {
+    SciFi,
+    Light,
+    Dark,
+    Matrix,
+    Print,
+}
+
 #[derive(Debug, Clone)]
 pub struct RenderConfig {
+    pub theme_name: ThemeName,
     pub atom_scale: f64,
     pub atom_border_thickness: f64,
     pub atom_min_radius_px: f64,
@@ -29,83 +39,106 @@ pub struct RenderConfig {
 impl RenderConfig {
     pub fn scifi() -> Self {
         Self {
+            theme_name: ThemeName::SciFi,
             atom_scale: 0.4, atom_border_thickness: 0.02, atom_min_radius_px: 2.0,
             meridian_flatten: 0.4, covalent_thickness: 0.18, segment_length: 0.22,
             nci_thickness_ratio: 0.4, ts_thickness: 0.12, distance_thickness: 0.05,
             min_taper: 0.5, taper_range: 0.5,
-            background: Color::new(10, 15, 30),
-            border_color: Color::new(0, 200, 200),
-            covalent_bond_color: Color::new(0, 200, 200),
-            nci_bond_color: Color::new(100, 100, 150),
-            ts_bond_color: Color::new(200, 200, 0),
-            distance_bond_color: Color::new(100, 100, 100),
-            hud_color: Color::new(0, 200, 200),
-            selection_color: Color::new(255, 200, 0),
-            graph_axis_color: Color::new(0, 200, 200),
-            graph_data_color: Color::new(0, 255, 100),
-            graph_indicator_color: Color::new(255, 200, 0),
+            // From original config.py SCIFI_THEME
+            background: Color::new(8, 12, 20),
+            border_color: Color::new(0, 221, 170),
+            covalent_bond_color: Color::new(54, 177, 163),
+            nci_bond_color: Color::new(0, 179, 136),
+            ts_bond_color: Color::new(68, 221, 170),
+            distance_bond_color: Color::new(100, 255, 200),
+            hud_color: Color::new(0, 255, 170),
+            selection_color: Color::new(51, 153, 255),
+            graph_axis_color: Color::new(0, 179, 136),
+            graph_data_color: Color::new(0, 255, 170),
+            graph_indicator_color: Color::new(119, 255, 221),
         }
     }
 
     pub fn light() -> Self {
         Self {
+            theme_name: ThemeName::Light,
             background: Color::WHITE, border_color: Color::BLACK,
-            covalent_bond_color: Color::new(60, 60, 60),
-            nci_bond_color: Color::new(150, 150, 200),
-            ts_bond_color: Color::new(180, 120, 0),
-            distance_bond_color: Color::new(150, 150, 150),
-            hud_color: Color::new(40, 40, 40),
-            selection_color: Color::new(255, 100, 0),
-            graph_axis_color: Color::new(40, 40, 40),
-            graph_data_color: Color::new(0, 100, 200),
-            graph_indicator_color: Color::new(255, 0, 0),
+            covalent_bond_color: Color::BLACK,
+            nci_bond_color: Color::new(128, 128, 128),
+            ts_bond_color: Color::new(128, 128, 148),
+            distance_bond_color: Color::new(128, 128, 128),
+            hud_color: Color::BLACK,
+            selection_color: Color::new(255, 0, 0),
+            graph_axis_color: Color::BLACK,
+            graph_data_color: Color::new(255, 0, 0),
+            graph_indicator_color: Color::new(0, 0, 255),
             ..Self::scifi()
         }
     }
 
     pub fn dark() -> Self {
         Self {
+            theme_name: ThemeName::Dark,
             background: Color::BLACK,
-            border_color: Color::new(180, 180, 180),
-            covalent_bond_color: Color::new(180, 180, 180),
-            nci_bond_color: Color::new(100, 100, 150),
-            ts_bond_color: Color::new(200, 200, 0),
-            distance_bond_color: Color::new(100, 100, 100),
-            hud_color: Color::new(180, 180, 180),
-            selection_color: Color::new(255, 200, 0),
-            graph_axis_color: Color::new(150, 150, 150),
-            graph_data_color: Color::new(100, 255, 100),
-            graph_indicator_color: Color::new(255, 200, 0),
+            border_color: Color::new(220, 220, 220),
+            covalent_bond_color: Color::new(220, 220, 220),
+            nci_bond_color: Color::new(180, 180, 180),
+            ts_bond_color: Color::new(170, 170, 200),
+            distance_bond_color: Color::new(180, 180, 180),
+            hud_color: Color::new(220, 220, 220),
+            selection_color: Color::new(255, 80, 80),
+            graph_axis_color: Color::new(180, 180, 180),
+            graph_data_color: Color::new(255, 100, 100),
+            graph_indicator_color: Color::new(100, 100, 255),
+            ..Self::scifi()
+        }
+    }
+
+    pub fn matrix() -> Self {
+        Self {
+            theme_name: ThemeName::Matrix,
+            background: Color::BLACK,
+            border_color: Color::new(0, 200, 0),
+            covalent_bond_color: Color::new(0, 200, 0),
+            nci_bond_color: Color::new(0, 150, 0),
+            ts_bond_color: Color::new(20, 200, 100),
+            distance_bond_color: Color::new(100, 255, 100),
+            hud_color: Color::new(0, 255, 0),
+            selection_color: Color::new(0, 255, 160),
+            graph_axis_color: Color::new(0, 200, 0),
+            graph_data_color: Color::new(0, 255, 120),
+            graph_indicator_color: Color::new(180, 255, 180),
             ..Self::scifi()
         }
     }
 
     pub fn print() -> Self {
         Self {
+            theme_name: ThemeName::Print,
             background: Color::WHITE, border_color: Color::BLACK,
             covalent_bond_color: Color::BLACK,
             nci_bond_color: Color::new(100, 100, 100),
-            ts_bond_color: Color::new(150, 100, 0),
-            distance_bond_color: Color::new(180, 180, 180),
+            ts_bond_color: Color::new(80, 80, 120),
+            distance_bond_color: Color::new(100, 100, 100),
             hud_color: Color::BLACK,
-            selection_color: Color::new(255, 0, 0),
+            selection_color: Color::new(200, 0, 0),
             graph_axis_color: Color::BLACK,
-            graph_data_color: Color::BLACK,
-            graph_indicator_color: Color::RED,
+            graph_data_color: Color::new(200, 0, 0),
+            graph_indicator_color: Color::new(0, 0, 200),
             ..Self::scifi()
         }
     }
 
+    /// Cycle: SciFi → Light → Dark → Matrix → Print → SciFi
     pub fn cycle_theme(&mut self) {
-        let next = if self.background == Color::new(10, 15, 30) {
-            Self::light()
-        } else if self.background == Color::WHITE && self.covalent_bond_color == Color::new(60, 60, 60) {
-            Self::dark()
-        } else if self.background == Color::BLACK {
-            Self::print()
-        } else {
-            Self::scifi()
+        let next = match self.theme_name {
+            ThemeName::SciFi => Self::light(),
+            ThemeName::Light => Self::dark(),
+            ThemeName::Dark => Self::matrix(),
+            ThemeName::Matrix => Self::print(),
+            ThemeName::Print => Self::scifi(),
         };
+        self.theme_name = next.theme_name;
         self.background = next.background;
         self.border_color = next.border_color;
         self.covalent_bond_color = next.covalent_bond_color;
@@ -131,7 +164,7 @@ mod tests {
     #[test]
     fn test_default_is_scifi() {
         let c = RenderConfig::default();
-        assert_eq!(c.background, Color::new(10, 15, 30));
+        assert_eq!(c.background, Color::new(8, 12, 20));
         assert_eq!(c.atom_scale, 0.4);
     }
 
@@ -158,13 +191,17 @@ mod tests {
     #[test]
     fn test_cycle_themes() {
         let mut c = RenderConfig::default();
-        assert_eq!(c.background, Color::new(10, 15, 30));
+        assert_eq!(c.background, Color::new(8, 12, 20)); // scifi
         c.cycle_theme();
         assert_eq!(c.background, Color::WHITE); // light
         c.cycle_theme();
         assert_eq!(c.background, Color::BLACK); // dark
-        c.cycle_theme(); // print
-        c.cycle_theme(); // back to scifi
-        assert_eq!(c.background, Color::new(10, 15, 30));
+        c.cycle_theme();
+        assert_eq!(c.background, Color::BLACK); // matrix (also black, different hud)
+        assert_eq!(c.hud_color, Color::new(0, 255, 0)); // matrix green
+        c.cycle_theme();
+        assert_eq!(c.background, Color::WHITE); // print
+        c.cycle_theme();
+        assert_eq!(c.background, Color::new(8, 12, 20)); // back to scifi
     }
 }

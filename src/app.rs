@@ -399,37 +399,60 @@ impl AppState {
 }
 
 fn draw_help(canvas: &mut dyn Canvas) {
-    let (w, h) = canvas.size();
-    let bw = 350.0;
-    let bh = 320.0;
-    let bx = (w as f64 - bw) / 2.0;
-    let by = (h as f64 - bh) / 2.0;
-
-    canvas.draw_filled_rect(bx, by, bw, bh, Color::new(0, 0, 0));
-    let c = Color::new(0, 200, 200);
-    let wc = Color::WHITE;
-    let mut y = by + 20.0;
+    let (_w, _h) = canvas.size();
+    let c = Color::new(0, 255, 170); // SciFi green-cyan
+    let x = 30.0;
+    let mut y = 60.0;
     let lh = 16.0;
 
-    canvas.draw_text(bx + 10.0, y, "=== quickORTEP Help ===", c, 14.0); y += lh * 1.5;
-    canvas.draw_text(bx + 10.0, y, "h/l j/k u/o  Rotate Y/X/Z", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "H/L J/K      Pan", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "n/m          Zoom in/out", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "[ / ]        Prev/next frame", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "{ / }        First/last frame", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "- / =        Min/max energy", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "d            Toggle hydrogens", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "#            Toggle labels", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "F            Fit to window", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "r            Reset view", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "c            Clear selection", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "Click        Select atom/bond", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "Shift+Click  Toggle selection", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "Mouse drag   Rotate view", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "Right drag   Pan view", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "Scroll       Zoom", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "?            Toggle this help", wc, 12.0); y += lh;
-    canvas.draw_text(bx + 10.0, y, "q / Escape   Quit", wc, 12.0);
+    // Semi-transparent background
+    canvas.draw_filled_rect(0.0, 0.0, _w as f64, _h as f64, Color::new(8, 12, 20));
+
+    let lines: &[(&str, Color)] = &[
+        ("==================================== quickORTEP HELP ====================================", c),
+        ("", c),
+        ("NAVIGATION & VIEWING", c),
+        ("  Rotation:          h/l => Y axis       j/k => X axis       u/o => Z axis", c),
+        ("  Mouse Rotation:    Left drag => X/Y    Middle drag => Z", c),
+        ("  Panning:           H/L => X axis       J/K => Y axis       Right drag => pan", c),
+        ("  Zooming:           n/m => zoom in/out  Mouse wheel => zoom", c),
+        ("  View Operations:   F => fit molecule   r => reset view     Shift+Dbl-Click => reset", c),
+        ("", c),
+        ("SELECTION & BOND EDITING", c),
+        ("  Selection:         Left click => select      Shift+click => multi-select", c),
+        ("  Bond Types:        b => cycle bond types     B => toggle bond on/off", c),
+        ("  Bond Management:   P => toggle bond propagation across frames", c),
+        ("                     c => clear all bond edits", c),
+        ("  Visualization:     p => toggle energy/bond length plot", c),
+        ("", c),
+        ("DISPLAY OPTIONS", c),
+        ("  Atom Display:      d => toggle hydrogens     3 => toggle 3D effects", c),
+        ("                     # => toggle atom labels", c),
+        ("  References:        g => toggle grid          a => toggle axes", c),
+        ("  Fog Effects:       f => toggle fog           ( / ) => adjust fog density", c),
+        ("", c),
+        ("TRAJECTORY & NORMAL MODES", c),
+        ("  Frame Navigation:  [ / ] => prev/next frame  { / } => first/last frame", c),
+        ("                     = / - => highest/lowest energy frame", c),
+        ("  Orientation:       t => std. orientation     T => std. orient. all frames", c),
+        ("  Normal Modes:      v => toggle vectors       , / . => prev/next mode", c),
+        ("                     < / > => scale mode vectors", c),
+        ("", c),
+        ("EXPORT & FILE", c),
+        ("  Export:            s => export SVG           x => export XYZ", c),
+        ("                     w => export graph data", c),
+        ("  File Operations:   R => reload current file", c),
+        ("", c),
+        ("GENERAL", c),
+        ("  Help & Exit:       ? => toggle this help     q/Esc => quit", c),
+        ("", c),
+        ("=========================================================================================", c),
+    ];
+
+    for (text, color) in lines {
+        canvas.draw_text(x, y, text, *color, 12.0);
+        y += lh;
+    }
 }
 
 fn fit_view(molecule: &OrtepMolecule, view: &mut ViewState, width: u32, height: u32) {
