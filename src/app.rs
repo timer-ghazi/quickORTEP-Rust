@@ -488,7 +488,7 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
             match event {
                 Event::KeyPress(ref e) => {
                     let shift = e.state.contains(KeyButMask::SHIFT);
-                    let keysym = window.keycode_to_keysym(e.detail);
+                    let keysym = window.keycode_to_keysym(e.detail, shift);
                     if let Some(cmd) = keyboard::keysym_to_command(keysym, shift) {
                         if matches!(cmd, Command::Quit) {
                             return;

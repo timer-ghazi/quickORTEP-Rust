@@ -106,15 +106,22 @@ impl X11Backend {
     }
 
     /// Look up a keysym from a keycode using the X11 keyboard mapping.
-    pub fn keycode_to_keysym(&self, keycode: u8) -> u32 {
+    /// When `shift` is true, returns the shifted keysym (index 1) if available.
+    pub fn keycode_to_keysym(&self, keycode: u8, shift: bool) -> u32 {
         let reply = self.conn.get_keyboard_mapping(keycode, 1);
         match reply {
             Ok(cookie) => match cookie.reply() {
                 Ok(mapping) => {
-                    if let Some(&keysym) = mapping.keysyms.first() {
-                        keysym
+                    let idx = if shift { 1 } else { 0 };
+                    if let Some(&keysym) = mapping.keysyms.get(idx) {
+                        if keysym != 0 {
+                            keysym
+                        } else {
+                            // Fallback to unshifted if shifted keysym is 0
+                            mapping.keysyms.first().copied().unwrap_or(0)
+                        }
                     } else {
-                        0
+                        mapping.keysyms.first().copied().unwrap_or(0)
                     }
                 }
                 Err(_) => 0,
