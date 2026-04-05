@@ -692,6 +692,7 @@ impl AppState {
             mode_index: self.mode_viewer.current_mode,
             mode_scale: self.mode_viewer.scale,
             freq_data: self.trajectory.metadata.freq_data.as_ref(),
+            message_count: self.messages.len(),
         };
         hud::draw_hud(canvas, &hud_info, self.config.hud_color);
 

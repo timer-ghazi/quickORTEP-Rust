@@ -25,53 +25,47 @@ pub struct HudInfo<'a> {
     pub mode_index: usize,
     pub mode_scale: f64,
     pub freq_data: Option<&'a FrequencyData>,
+    pub message_count: usize,
 }
 
+/// Draw HUD. Returns the Y position of the topmost HUD line (for layout).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, hud_color: Color) {
     let (_w, h) = canvas.size();
     let x = 10.0;
     let line_height = 15.0;
 
-    // Start from a position that leaves room for all lines
-    let mut y = h as f64 - 220.0;
+    // Build all HUD lines first, then position them
+    let mut lines: Vec<(String, Color)> = Vec::new();
 
-    // Help hint
-    canvas.draw_text(x, y, "Press '?' for help.", hud_color, 14.0);
-    y += line_height;
+    lines.push(("Press '?' for help.".to_string(), hud_color));
 
     // Graph mode
     let graph_str = match info.graph_mode {
-        GraphMode::Off => "Graph: Off".to_string(),
-        GraphMode::Energy => "Graph: Rel. Energy (kcal/mol)".to_string(),
-        GraphMode::BondLength => "Graph: Bond Length".to_string(),
-        GraphMode::Angle => "Graph: Angle".to_string(),
-        GraphMode::Dihedral => "Graph: Dihedral".to_string(),
+        GraphMode::Off => "Graph: Off",
+        GraphMode::Energy => "Graph: Rel. Energy (kcal/mol)",
+        GraphMode::BondLength => "Graph: Bond Length",
+        GraphMode::Angle => "Graph: Angle",
+        GraphMode::Dihedral => "Graph: Dihedral",
     };
-    canvas.draw_text(x, y, &graph_str, hud_color, 14.0);
-    y += line_height;
+    lines.push((graph_str.to_string(), hud_color));
 
     // Display flags
     let h_str = if info.show_hydrogens { "H" } else { "no H" };
     let axes_str = if info.show_axes { "axes" } else { "no axes" };
     let grid_str = if info.show_grid { "grid" } else { "no grid" };
-    canvas.draw_text(x, y, &format!("Display: {}, {}, {}", h_str, axes_str, grid_str), hud_color, 14.0);
-    y += line_height;
+    lines.push((format!("Display: {}, {}, {}", h_str, axes_str, grid_str), hud_color));
 
-    // Normal mode info
+    // Normal mode info (conditional — only when visible)
     if info.mode_visible {
         if let Some(freq) = info.freq_data {
             if info.mode_index < freq.modes.len() {
                 let mode = &freq.modes[info.mode_index];
-                canvas.draw_text(x, y, "Press ',' / '.' to cycle modes, '<' / '>' to adjust scale", hud_color, 14.0);
-                y += line_height;
-                canvas.draw_text(x, y, &format!("IR intensity: {:.1} KM/mol | Scale: {:.1}", mode.ir_intensity, info.mode_scale), hud_color, 14.0);
-                y += line_height;
+                lines.push(("Press ',' / '.' to cycle modes, '<' / '>' to adjust scale".to_string(), hud_color));
+                lines.push((format!("IR intensity: {:.1} KM/mol | Scale: {:.1}", mode.ir_intensity, info.mode_scale), hud_color));
                 let imag = if mode.is_imaginary() { " (imaginary)" } else { "" };
-                let freq_str = format!("Normal mode {}/{}: {:.1} cm-1{}", info.mode_index + 1, freq.mode_count(), mode.frequency, imag);
                 let freq_color = if mode.is_imaginary() { Color::new(255, 50, 50) } else { hud_color };
-                canvas.draw_text(x, y, &freq_str, freq_color, 14.0);
-                y += line_height;
+                lines.push((format!("Normal mode {}/{}: {:.1} cm-1{}", info.mode_index + 1, freq.mode_count(), mode.frequency, imag), freq_color));
             }
         }
     }
@@ -79,8 +73,7 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, hud_color: Color) {
     // Energy
     if let Some(e) = info.energy {
         let e_kcal = e * 627.5094740631;
-        canvas.draw_text(x, y, &format!("Energy: {:.6} Ha ({:.2} kcal/mol)", e, e_kcal), hud_color, 14.0);
-        y += line_height;
+        lines.push((format!("Energy: {:.6} Ha ({:.2} kcal/mol)", e, e_kcal), hud_color));
     }
 
     // 3D effects + fog
@@ -95,25 +88,32 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, hud_color: Color) {
     } else {
         "Fog: off".to_string()
     };
-    canvas.draw_text(x, y, &format!("3D: {} | {}", effects_str, fog_str), hud_color, 14.0);
-    y += line_height;
+    lines.push((format!("3D: {} | {}", effects_str, fog_str), hud_color));
 
     // Frame
-    canvas.draw_text(x, y, &format!("Frame: {}/{} | Atoms: {} | Bonds: {}", info.frame + 1, info.total_frames, info.atom_count, info.bond_count), hud_color, 14.0);
-    y += line_height;
+    lines.push((format!("Frame: {}/{} | Atoms: {} | Bonds: {}", info.frame + 1, info.total_frames, info.atom_count, info.bond_count), hud_color));
 
     // Zoom
-    canvas.draw_text(x, y, &format!("Zoom: {:.1}", info.scale), hud_color, 14.0);
-    y += line_height;
+    lines.push((format!("Zoom: {:.1}", info.scale), hud_color));
 
     // Selection hint
-    canvas.draw_text(x, y, "Click to select an atom: Shift-click to multi-select.", hud_color, 14.0);
-    y += line_height;
+    lines.push(("Click to select an atom: Shift-click to multi-select.".to_string(), hud_color));
 
     // Selection info
     if info.selection.atom_count() > 0 || info.selection.bond_count() > 0 {
-        canvas.draw_text(x, y, &format!("Selected: {} atoms, {} bonds", info.selection.atom_count(), info.selection.bond_count()), Color::new(255, 200, 0), 14.0);
+        lines.push((format!("Selected: {} atoms, {} bonds", info.selection.atom_count(), info.selection.bond_count()), Color::new(255, 200, 0)));
     } else {
-        canvas.draw_text(x, y, "No object selected.", hud_color, 14.0);
+        lines.push(("No object selected.".to_string(), hud_color));
+    }
+
+    // Position: draw from bottom up, leaving room for messages below
+    let message_space = (info.message_count as f64 + 1.0) * line_height;
+    let hud_height = lines.len() as f64 * line_height;
+    let start_y = h as f64 - message_space - hud_height - 5.0;
+
+    let mut y = start_y;
+    for (text, color) in &lines {
+        canvas.draw_text(x, y, text, *color, 14.0);
+        y += line_height;
     }
 }
