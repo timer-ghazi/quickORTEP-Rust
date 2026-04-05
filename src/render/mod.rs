@@ -9,3 +9,5 @@ pub mod bond_renderer;
 pub mod fog;
 pub mod effects;
 pub mod svg;
+pub mod grid;
+pub mod axes;
