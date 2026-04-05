@@ -674,21 +674,29 @@ impl AppState {
         }
 
         // HUD
-        hud::draw_hud(
-            canvas,
-            self.current_frame,
-            self.trajectory.frame_count(),
-            self.molecule.atoms.len(),
-            self.molecule.bonds.len(),
-            self.view.scale,
-            self.trajectory.energy(self.current_frame),
-            self.show_hydrogens,
-            &self.selection,
-            self.config.hud_color,
-        );
+        let hud_info = hud::HudInfo {
+            frame: self.current_frame,
+            total_frames: self.trajectory.frame_count(),
+            atom_count: self.molecule.atoms.len(),
+            bond_count: self.molecule.bonds.len(),
+            scale: self.view.scale,
+            energy: self.trajectory.energy(self.current_frame),
+            show_hydrogens: self.show_hydrogens,
+            show_axes: self.show_axes,
+            show_grid: self.show_grid,
+            effects_3d: self.effects_3d,
+            fog: &self.fog,
+            graph_mode: self.graph.mode,
+            selection: &self.selection,
+            mode_visible: self.mode_viewer.visible,
+            mode_index: self.mode_viewer.current_mode,
+            mode_scale: self.mode_viewer.scale,
+            freq_data: self.trajectory.metadata.freq_data.as_ref(),
+        };
+        hud::draw_hud(canvas, &hud_info, self.config.hud_color);
 
         // Messages
-        self.messages.draw(canvas, self.config.hud_color);
+        self.messages.draw(canvas, self.config.message_color);
 
         // Graph
         if self.graph.mode == GraphMode::Energy {

@@ -31,7 +31,7 @@ impl Default for MessagePanel {
 
 impl MessagePanel {
     pub fn new() -> Self {
-        Self { messages: Vec::new(), max_messages: 3, expiry: Duration::from_secs(5) }
+        Self { messages: Vec::new(), max_messages: 3, expiry: Duration::from_secs(600) }
     }
 
     pub fn push(&mut self, text: &str, level: MessageLevel) {

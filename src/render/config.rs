@@ -30,6 +30,7 @@ pub struct RenderConfig {
     pub ts_bond_color: Color,
     pub distance_bond_color: Color,
     pub hud_color: Color,
+    pub message_color: Color,
     pub selection_color: Color,
     pub graph_axis_color: Color,
     pub graph_data_color: Color,
@@ -54,6 +55,7 @@ impl RenderConfig {
             ts_bond_color: Color::new(68, 221, 170),
             distance_bond_color: Color::new(100, 255, 200),
             hud_color: Color::new(0, 255, 170),
+            message_color: Color::new(68, 221, 204),
             selection_color: Color::new(51, 153, 255),
             graph_axis_color: Color::new(0, 179, 136),
             graph_data_color: Color::new(0, 255, 170),
@@ -72,6 +74,7 @@ impl RenderConfig {
             ts_bond_color: Color::new(128, 128, 148),
             distance_bond_color: Color::new(128, 128, 128),
             hud_color: Color::BLACK,
+            message_color: Color::BLACK,
             selection_color: Color::new(255, 0, 0),
             graph_axis_color: Color::BLACK,
             graph_data_color: Color::new(255, 0, 0),
@@ -92,6 +95,7 @@ impl RenderConfig {
             ts_bond_color: Color::new(170, 170, 200),
             distance_bond_color: Color::new(180, 180, 180),
             hud_color: Color::new(220, 220, 220),
+            message_color: Color::new(220, 220, 220),
             selection_color: Color::new(255, 80, 80),
             graph_axis_color: Color::new(180, 180, 180),
             graph_data_color: Color::new(255, 100, 100),
@@ -112,6 +116,7 @@ impl RenderConfig {
             ts_bond_color: Color::new(20, 200, 100),
             distance_bond_color: Color::new(100, 255, 100),
             hud_color: Color::new(0, 255, 0),
+            message_color: Color::new(0, 255, 0),
             selection_color: Color::new(0, 255, 160),
             graph_axis_color: Color::new(0, 200, 0),
             graph_data_color: Color::new(0, 255, 120),
@@ -131,6 +136,7 @@ impl RenderConfig {
             ts_bond_color: Color::new(80, 80, 120),
             distance_bond_color: Color::new(100, 100, 100),
             hud_color: Color::BLACK,
+            message_color: Color::BLACK,
             selection_color: Color::new(200, 0, 0),
             graph_axis_color: Color::BLACK,
             graph_data_color: Color::new(200, 0, 0),
@@ -158,6 +164,7 @@ impl RenderConfig {
         self.ts_bond_color = next.ts_bond_color;
         self.distance_bond_color = next.distance_bond_color;
         self.hud_color = next.hud_color;
+        self.message_color = next.message_color;
         self.selection_color = next.selection_color;
         self.graph_axis_color = next.graph_axis_color;
         self.graph_data_color = next.graph_data_color;
