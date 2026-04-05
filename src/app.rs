@@ -273,7 +273,9 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     }
                 }
                 Event::ButtonRelease(_) => {
-                    mouse::handle_button_release(&mut mouse_state);
+                    if let Some(cmd) = mouse::handle_button_release(&mut mouse_state) {
+                        app.dispatch(cmd);
+                    }
                 }
                 Event::MotionNotify(ref e) => {
                     if let Some(cmd) = mouse::handle_motion(&mut mouse_state, e.event_x, e.event_y) {

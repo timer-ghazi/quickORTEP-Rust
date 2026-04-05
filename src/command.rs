@@ -1,3 +1,5 @@
+use crate::ui::selection::SelectMode;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Axis {
     X,
@@ -14,12 +16,15 @@ pub enum Command {
     ResetView,
     ToggleHydrogens,
     ToggleLabels,
+    Select { x: f64, y: f64, mode: SelectMode },
+    ClearSelection,
     NextFrame,
     PrevFrame,
     FirstFrame,
     LastFrame,
     GoToMinEnergy,
     GoToMaxEnergy,
+    ToggleHelp,
     Quit,
     Redraw,
 }

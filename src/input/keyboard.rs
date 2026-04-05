@@ -33,6 +33,8 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
     const XK_J_UPPER: u32 = 0x4a;
     const XK_K_UPPER: u32 = 0x4b;
     const XK_L_UPPER: u32 = 0x4c;
+    const XK_C: u32 = 0x63;
+    const XK_QUESTION: u32 = 0x3f;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -ROTATION_INCREMENT }),
@@ -73,6 +75,9 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
         XK_R if !shift => Some(Command::ResetView),
 
         XK_Q | XK_ESCAPE => Some(Command::Quit),
+
+        XK_C => Some(Command::ClearSelection),
+        XK_QUESTION => Some(Command::ToggleHelp),
 
         _ => None,
     }
