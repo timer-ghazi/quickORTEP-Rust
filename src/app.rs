@@ -26,6 +26,7 @@ use crate::ui::hud;
 use crate::ui::message::MessagePanel;
 use crate::ui::selection::{self, HitResult, SelectionState};
 use crate::render::grid;
+#[allow(unused_imports)]
 use crate::render::axes;
 
 use x11rb::protocol::xproto::*;
@@ -96,6 +97,7 @@ impl AppState {
             frame_count,
         ));
 
+        let fog_density = config.fog_density;
         Ok(Self {
             trajectory,
             current_frame: last_frame,
@@ -106,7 +108,7 @@ impl AppState {
             show_labels: false,
             show_help: false,
             effects_3d: Effects3DMode::Off,
-            fog: FogState::default(),
+            fog: FogState { enabled: false, density: fog_density },
             graph: GraphState::default(),
             selection: SelectionState::new(),
             messages,
@@ -633,7 +635,7 @@ impl AppState {
 
         // Grid (behind everything)
         if self.show_grid {
-            grid::draw_grid(canvas, &self.view, self.config.grid_major_color, self.config.grid_minor_color);
+            grid::draw_grid(canvas, &self.view, &self.config);
         }
 
         let mut zobjects = molecule_renderer::render(&self.molecule, &self.view, &self.config);

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::color::Color;
-use super::config::{RenderConfig, ThemeName};
+use super::config::RenderConfig;
 
 // ── TOML deserialization structs (all fields Optional) ──
 
@@ -444,6 +444,7 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
 mod tests {
     use super::*;
     use crate::render::color::Color;
+    use crate::render::config::ThemeName;
 
     #[test]
     fn test_empty_config_resolves_to_scifi_defaults() {
