@@ -5,3 +5,5 @@ pub mod molecule;
 pub mod geometry;
 pub mod trajectory;
 pub mod bond_detection;
+pub mod nci;
+pub mod orientation;
