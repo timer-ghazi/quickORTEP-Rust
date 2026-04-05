@@ -1,10 +1,17 @@
+#[allow(dead_code)]
 mod chem;
+#[allow(dead_code)]
 mod parsers;
+#[allow(dead_code)]
 mod render;
+#[allow(dead_code)]
 mod backend;
+#[allow(dead_code)]
 mod command;
+#[allow(dead_code)]
 mod input;
 mod app;
+#[allow(dead_code)]
 mod ui;
 
 fn main() {

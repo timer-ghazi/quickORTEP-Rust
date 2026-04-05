@@ -22,6 +22,7 @@ use crate::ui::selection::{self, HitResult, SelectionState};
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
 
+#[allow(dead_code)]
 pub struct AppState {
     pub trajectory: Trajectory,
     pub current_frame: usize,
