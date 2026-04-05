@@ -292,7 +292,7 @@ impl AppState {
 
         molecule_renderer::draw_all(
             &zobjects, canvas, &self.config, self.view.scale,
-            Some((&self.selection, Color::new(255, 200, 0))),
+            Some((&self.selection, self.config.selection_color)),
         );
 
         // Labels on top
@@ -319,11 +319,11 @@ impl AppState {
             self.trajectory.energy(self.current_frame),
             self.show_hydrogens,
             &self.selection,
-            self.config.border_color,
+            self.config.hud_color,
         );
 
         // Messages
-        self.messages.draw(canvas, self.config.border_color);
+        self.messages.draw(canvas, self.config.hud_color);
 
         // Help overlay
         if self.show_help {

@@ -1,0 +1,101 @@
+use crate::render::canvas::Canvas;
+use crate::render::color::Color;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GraphMode {
+    Off,
+    Energy,
+}
+
+impl GraphMode {
+    pub fn next(self) -> Self {
+        match self {
+            GraphMode::Off => GraphMode::Energy,
+            GraphMode::Energy => GraphMode::Off,
+        }
+    }
+}
+
+pub struct GraphState {
+    pub mode: GraphMode,
+}
+
+impl Default for GraphState {
+    fn default() -> Self { Self { mode: GraphMode::Off } }
+}
+
+pub fn draw_energy_graph(
+    canvas: &mut dyn Canvas,
+    energies: &[Option<f64>],
+    current_frame: usize,
+    axis_color: Color,
+    data_color: Color,
+    indicator_color: Color,
+) {
+    if energies.is_empty() { return; }
+
+    let (cw, ch) = canvas.size();
+    let margin = 15.0;
+    let gw = 200.0;
+    let gh = 100.0;
+    let gx = cw as f64 - gw - margin;
+    let gy = ch as f64 - gh - margin - 60.0;
+
+    canvas.draw_filled_rect(gx - 5.0, gy - 5.0, gw + 10.0, gh + 10.0, Color::new(0, 0, 0));
+
+    let valid: Vec<(usize, f64)> = energies.iter().enumerate()
+        .filter_map(|(i, e)| e.map(|v| (i, v))).collect();
+
+    if valid.is_empty() {
+        canvas.draw_text(gx + 10.0, gy + gh / 2.0, "No energy data", axis_color, 12.0);
+        return;
+    }
+
+    let min_e = valid.iter().map(|(_, e)| *e).fold(f64::INFINITY, f64::min);
+    let max_e = valid.iter().map(|(_, e)| *e).fold(f64::NEG_INFINITY, f64::max);
+    let e_range = (max_e - min_e).max(1e-10);
+    let n_frames = energies.len();
+
+    let frame_to_x = |f: usize| -> f64 {
+        if n_frames <= 1 { gx + gw / 2.0 }
+        else { gx + (f as f64 / (n_frames - 1) as f64) * gw }
+    };
+
+    let energy_to_y = |e: f64| -> f64 {
+        gy + gh - ((e - min_e) / e_range) * gh
+    };
+
+    canvas.draw_line(gx, gy, gx, gy + gh, 1.0, axis_color);
+    canvas.draw_line(gx, gy + gh, gx + gw, gy + gh, 1.0, axis_color);
+
+    for i in 1..valid.len() {
+        let (f1, e1) = valid[i - 1];
+        let (f2, e2) = valid[i];
+        canvas.draw_line(frame_to_x(f1), energy_to_y(e1), frame_to_x(f2), energy_to_y(e2), 1.0, data_color);
+    }
+
+    if let Some(current_energy) = energies.get(current_frame).copied().flatten() {
+        let ix = frame_to_x(current_frame);
+        let iy = energy_to_y(current_energy);
+        canvas.draw_filled_circle(ix, iy, 4.0, indicator_color);
+    }
+
+    let e_range_kcal = e_range * 627.509;
+    canvas.draw_text(gx, gy - 3.0, &format!("{:.1} kcal", e_range_kcal), axis_color, 10.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_graph_mode_cycle() {
+        assert_eq!(GraphMode::Off.next(), GraphMode::Energy);
+        assert_eq!(GraphMode::Energy.next(), GraphMode::Off);
+    }
+
+    #[test]
+    fn test_graph_state_default() {
+        assert_eq!(GraphState::default().mode, GraphMode::Off);
+    }
+}
