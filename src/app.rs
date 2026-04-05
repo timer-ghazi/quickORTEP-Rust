@@ -71,8 +71,7 @@ impl AppState {
     pub fn new(
         mut trajectory: Trajectory,
         file_path: &str,
-        width: u32,
-        height: u32,
+        config: RenderConfig,
     ) -> Result<Self, String> {
         let frame_count = trajectory.frame_count();
         let last_frame = if frame_count > 0 { frame_count - 1 } else { 0 };
@@ -83,9 +82,8 @@ impl AppState {
         nci::detect_sigma_hole_bonds(&mut molecule);
 
         let ortep = OrtepMolecule::from_molecule(&molecule);
-        let config = RenderConfig::default();
-        let mut view = ViewState::new(width, height);
-        fit_view(&ortep, &mut view, width, height);
+        let mut view = ViewState::new(config.window_width, config.window_height);
+        fit_view(&ortep, &mut view, config.window_width, config.window_height);
 
         let mut messages = MessagePanel::new();
         messages.info(&format!(
@@ -141,12 +139,12 @@ impl AppState {
                 self.needs_redraw = true;
             }
             Command::FitToWindow => {
-                fit_view(&self.molecule, &mut self.view, 700, 700);
+                fit_view(&self.molecule, &mut self.view, self.config.window_width, self.config.window_height);
                 self.needs_redraw = true;
             }
             Command::ResetView => {
-                self.view.reset(700, 700);
-                fit_view(&self.molecule, &mut self.view, 700, 700);
+                self.view.reset(self.config.window_width, self.config.window_height);
+                fit_view(&self.molecule, &mut self.view, self.config.window_width, self.config.window_height);
                 self.needs_redraw = true;
             }
             Command::ToggleHydrogens => {
@@ -259,7 +257,7 @@ impl AppState {
                         strip_hydrogens(&mut mol);
                     }
                     self.molecule = OrtepMolecule::from_molecule(&mol);
-                    fit_view(&self.molecule, &mut self.view, 700, 700);
+                    fit_view(&self.molecule, &mut self.view, self.config.window_width, self.config.window_height);
                     self.messages.info("Standard orientation (all frames) applied");
                     self.needs_redraw = true;
                 }
@@ -424,7 +422,7 @@ impl AppState {
     fn export_svg(&mut self) {
         let filename = format!("quickORTEP_export_frame_{:03}.svg", self.current_frame + 1);
 
-        let mut svg = SvgCanvas::new(700, 700);
+        let mut svg = SvgCanvas::new(self.config.window_width, self.config.window_height);
         let print_config = RenderConfig::print();
 
         svg.clear(print_config.background);

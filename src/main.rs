@@ -25,6 +25,11 @@ fn main() {
 
     let path = &args[1];
 
+    // Load config
+    let (config_file, config_source) = render::config_file::load();
+    println!("{}", config_source);
+    let config = render::config_file::resolve(&config_file);
+
     let result = match parsers::load_file(path) {
         Ok(r) => r,
         Err(e) => {
@@ -49,7 +54,9 @@ fn main() {
             .unwrap_or(path)
     );
 
-    let window = match backend::x11::X11Backend::new(700, 700, &title) {
+    let window = match backend::x11::X11Backend::new(
+        config.window_width, config.window_height, &title,
+    ) {
         Ok(w) => w,
         Err(e) => {
             eprintln!("Failed to open X11 window: {}", e);
@@ -57,7 +64,7 @@ fn main() {
         }
     };
 
-    let app_state = match app::AppState::new(trajectory, path, 700, 700) {
+    let app_state = match app::AppState::new(trajectory, path, config) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("Error: {}", e);
