@@ -1,0 +1,3 @@
+# macOS: tell the linker where to find libxcb (installed via Homebrew)
+[env]
+LIBRARY_PATH = "/opt/homebrew/lib"
