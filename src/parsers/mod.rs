@@ -1,3 +1,5 @@
+pub mod gaussian;
+pub mod orca;
 pub mod xyz;
 
 use std::collections::HashMap;
@@ -51,6 +53,14 @@ pub fn load_file(file_path: &str) -> Result<ParseResult, String> {
 
     match ext.as_str() {
         "xyz" | "trj" => xyz::XyzParser.parse(path),
+        "log" => gaussian::GaussianParser.parse(path),
+        "out" => {
+            if orca::is_orca_output(path) {
+                orca::OrcaParser.parse(path)
+            } else {
+                gaussian::GaussianParser.parse(path)
+            }
+        }
         _ => Err(format!("Unsupported file format: .{}", ext)),
     }
 }
