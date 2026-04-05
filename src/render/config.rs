@@ -11,11 +11,16 @@ pub enum ThemeName {
 
 #[derive(Debug, Clone)]
 pub struct RenderConfig {
+    // Theme identity
     pub theme_name: ThemeName,
+
+    // Atom rendering
     pub atom_scale: f64,
     pub atom_border_thickness: f64,
     pub atom_min_radius_px: f64,
     pub meridian_flatten: f64,
+
+    // Bond rendering
     pub covalent_thickness: f64,
     pub segment_length: f64,
     pub nci_thickness_ratio: f64,
@@ -23,6 +28,8 @@ pub struct RenderConfig {
     pub distance_thickness: f64,
     pub min_taper: f64,
     pub taper_range: f64,
+
+    // Theme colors
     pub background: Color,
     pub border_color: Color,
     pub covalent_bond_color: Color,
@@ -37,6 +44,71 @@ pub struct RenderConfig {
     pub graph_indicator_color: Color,
     pub grid_major_color: Color,
     pub grid_minor_color: Color,
+
+    // Window
+    pub window_width: u32,
+    pub window_height: u32,
+
+    // Interaction
+    pub rotation_increment_deg: f64,
+    pub pan_increment: f64,
+    pub key_zoom_factor: f64,
+    pub mouse_zoom_factor: f64,
+    pub mouse_rotation_sensitivity: f64,
+
+    // HUD
+    pub hud_font_size: f64,
+    pub hud_line_spacing: f64,
+    pub hud_x: f64,
+    pub hud_y_offset: f64,
+
+    // Messages
+    pub messages_font_size: f64,
+    pub messages_max: usize,
+    pub messages_line_spacing: f64,
+    pub messages_y_offset: f64,
+
+    // Graph
+    pub graph_width: f64,
+    pub graph_height: f64,
+    pub graph_margin: f64,
+
+    // Grid
+    pub grid_major_spacing: f64,
+    pub grid_minor_divisions: u32,
+    pub grid_major_thickness: f64,
+    pub grid_minor_thickness: f64,
+
+    // Axes
+    pub axes_length: f64,
+    pub axes_x_color: Color,
+    pub axes_y_color: Color,
+    pub axes_z_color: Color,
+    pub axes_thickness_multiplier: f64,
+
+    // Fog
+    pub fog_density: f64,
+    pub fog_adjustment_step: f64,
+
+    // Shadow
+    pub shadow_offset_x: f64,
+    pub shadow_offset_y: f64,
+    pub shadow_radius_factor: f64,
+    pub shadow_darkness: u8,
+
+    // Highlight
+    pub highlight_size_ratio: f64,
+    pub highlight_offset_ratio: f64,
+    pub highlight_brightness_factor: f64,
+
+    // Vectors
+    pub vector_thickness: f64,
+    pub vector_arrowhead_length: f64,
+    pub vector_arrowhead_width_ratio: f64,
+
+    // Labels
+    pub label_font_size: f64,
+    pub label_padding: f64,
 }
 
 impl RenderConfig {
@@ -44,10 +116,10 @@ impl RenderConfig {
         Self {
             theme_name: ThemeName::SciFi,
             atom_scale: 0.4, atom_border_thickness: 0.02, atom_min_radius_px: 2.0,
-            meridian_flatten: 0.4, covalent_thickness: 0.18, segment_length: 0.22,
+            meridian_flatten: 0.4,
+            covalent_thickness: 0.18, segment_length: 0.22,
             nci_thickness_ratio: 0.4, ts_thickness: 0.12, distance_thickness: 0.05,
             min_taper: 0.5, taper_range: 0.5,
-            // From original config.py SCIFI_THEME
             background: Color::new(8, 12, 20),
             border_color: Color::new(0, 221, 170),
             covalent_bond_color: Color::new(54, 177, 163),
@@ -62,6 +134,28 @@ impl RenderConfig {
             graph_indicator_color: Color::new(119, 255, 221),
             grid_major_color: Color::new(6, 24, 31),
             grid_minor_color: Color::new(5, 16, 21),
+            window_width: 700, window_height: 700,
+            rotation_increment_deg: 5.0, pan_increment: 10.0,
+            key_zoom_factor: 1.05, mouse_zoom_factor: 1.1,
+            mouse_rotation_sensitivity: 0.5,
+            hud_font_size: 14.0, hud_line_spacing: 15.0,
+            hud_x: 10.0, hud_y_offset: 75.0,
+            messages_font_size: 12.0, messages_max: 3,
+            messages_line_spacing: 15.0, messages_y_offset: 15.0,
+            graph_width: 200.0, graph_height: 100.0, graph_margin: 15.0,
+            grid_major_spacing: 1.0, grid_minor_divisions: 2,
+            grid_major_thickness: 2.0, grid_minor_thickness: 1.0,
+            axes_length: 2.0,
+            axes_x_color: Color::RED, axes_y_color: Color::GREEN, axes_z_color: Color::BLUE,
+            axes_thickness_multiplier: 1.2,
+            fog_density: 1.5, fog_adjustment_step: 0.1,
+            shadow_offset_x: 2.0, shadow_offset_y: 3.0,
+            shadow_radius_factor: 1.1, shadow_darkness: 40,
+            highlight_size_ratio: 0.3, highlight_offset_ratio: 0.4,
+            highlight_brightness_factor: 1.5,
+            vector_thickness: 0.05, vector_arrowhead_length: 0.3,
+            vector_arrowhead_width_ratio: 0.6,
+            label_font_size: 12.0, label_padding: 2.0,
         }
     }
 
@@ -224,5 +318,103 @@ mod tests {
         assert_eq!(c.background, Color::WHITE); // print
         c.cycle_theme();
         assert_eq!(c.background, Color::new(8, 12, 20)); // back to scifi
+    }
+
+    #[test]
+    fn test_default_window_size() {
+        let c = RenderConfig::default();
+        assert_eq!(c.window_width, 700);
+        assert_eq!(c.window_height, 700);
+    }
+
+    #[test]
+    fn test_default_interaction() {
+        let c = RenderConfig::default();
+        assert_eq!(c.rotation_increment_deg, 5.0);
+        assert_eq!(c.pan_increment, 10.0);
+        assert_eq!(c.key_zoom_factor, 1.05);
+        assert_eq!(c.mouse_zoom_factor, 1.1);
+        assert_eq!(c.mouse_rotation_sensitivity, 0.5);
+    }
+
+    #[test]
+    fn test_default_hud() {
+        let c = RenderConfig::default();
+        assert_eq!(c.hud_font_size, 14.0);
+        assert_eq!(c.hud_line_spacing, 15.0);
+        assert_eq!(c.hud_x, 10.0);
+    }
+
+    #[test]
+    fn test_default_messages() {
+        let c = RenderConfig::default();
+        assert_eq!(c.messages_font_size, 12.0);
+        assert_eq!(c.messages_max, 3);
+    }
+
+    #[test]
+    fn test_default_graph() {
+        let c = RenderConfig::default();
+        assert_eq!(c.graph_width, 200.0);
+        assert_eq!(c.graph_height, 100.0);
+        assert_eq!(c.graph_margin, 15.0);
+    }
+
+    #[test]
+    fn test_default_grid() {
+        let c = RenderConfig::default();
+        assert_eq!(c.grid_major_spacing, 1.0);
+        assert_eq!(c.grid_minor_divisions, 2);
+        assert_eq!(c.grid_major_thickness, 2.0);
+        assert_eq!(c.grid_minor_thickness, 1.0);
+    }
+
+    #[test]
+    fn test_default_axes() {
+        let c = RenderConfig::default();
+        assert_eq!(c.axes_length, 2.0);
+        assert_eq!(c.axes_x_color, Color::RED);
+        assert_eq!(c.axes_y_color, Color::GREEN);
+        assert_eq!(c.axes_z_color, Color::BLUE);
+        assert_eq!(c.axes_thickness_multiplier, 1.2);
+    }
+
+    #[test]
+    fn test_default_fog() {
+        let c = RenderConfig::default();
+        assert_eq!(c.fog_density, 1.5);
+        assert_eq!(c.fog_adjustment_step, 0.1);
+    }
+
+    #[test]
+    fn test_default_shadow() {
+        let c = RenderConfig::default();
+        assert_eq!(c.shadow_offset_x, 2.0);
+        assert_eq!(c.shadow_offset_y, 3.0);
+        assert_eq!(c.shadow_radius_factor, 1.1);
+        assert_eq!(c.shadow_darkness, 40);
+    }
+
+    #[test]
+    fn test_default_highlight() {
+        let c = RenderConfig::default();
+        assert_eq!(c.highlight_size_ratio, 0.3);
+        assert_eq!(c.highlight_offset_ratio, 0.4);
+        assert_eq!(c.highlight_brightness_factor, 1.5);
+    }
+
+    #[test]
+    fn test_default_vectors() {
+        let c = RenderConfig::default();
+        assert_eq!(c.vector_thickness, 0.05);
+        assert_eq!(c.vector_arrowhead_length, 0.3);
+        assert_eq!(c.vector_arrowhead_width_ratio, 0.6);
+    }
+
+    #[test]
+    fn test_default_labels() {
+        let c = RenderConfig::default();
+        assert_eq!(c.label_font_size, 12.0);
+        assert_eq!(c.label_padding, 2.0);
     }
 }
