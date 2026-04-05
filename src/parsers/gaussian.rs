@@ -1,5 +1,6 @@
 use std::path::Path;
 use super::{ParseResult, Parser, TrajectoryMetadata};
+use crate::chem::normal_modes::{FrequencyData, NormalMode};
 
 /// Parser for Gaussian .log/.out output files.
 pub struct GaussianParser;
@@ -79,6 +80,77 @@ fn parse_orientation_block(lines: &[&str], start: usize) -> Result<(Vec<(String,
         i += 1;
     }
     Err("Unexpected end of file in orientation block".to_string())
+}
+
+fn parse_frequencies(lines: &[&str], n_atoms: usize) -> Option<FrequencyData> {
+    let mut modes: Vec<NormalMode> = Vec::new();
+    let mut i = 0;
+
+    while i < lines.len() {
+        if lines[i].contains("Frequencies --") {
+            let freqs = parse_float_line(lines[i], "Frequencies --");
+            let n_modes = freqs.len();
+            if n_modes == 0 { i += 1; continue; }
+
+            let red_masses = if i + 1 < lines.len() && lines[i + 1].contains("Red. masses --") {
+                parse_float_line(lines[i + 1], "Red. masses --")
+            } else { vec![0.0; n_modes] };
+
+            let frc_consts = if i + 2 < lines.len() && lines[i + 2].contains("Frc consts  --") {
+                parse_float_line(lines[i + 2], "Frc consts  --")
+            } else { vec![0.0; n_modes] };
+
+            let ir_intens = if i + 3 < lines.len() && lines[i + 3].contains("IR Inten    --") {
+                parse_float_line(lines[i + 3], "IR Inten    --")
+            } else { vec![0.0; n_modes] };
+
+            // Skip to "Atom  AN" header
+            let mut j = i + 4;
+            while j < lines.len() && !lines[j].contains("Atom  AN") { j += 1; }
+            j += 1;
+
+            let mut displacements: Vec<Vec<(f64, f64, f64)>> = vec![Vec::new(); n_modes];
+
+            for _ in 0..n_atoms {
+                if j >= lines.len() { break; }
+                let tokens: Vec<&str> = lines[j].split_whitespace().collect();
+                if tokens.len() >= 2 + n_modes * 3 {
+                    for m in 0..n_modes {
+                        let base = 2 + m * 3;
+                        let dx = tokens[base].parse::<f64>().unwrap_or(0.0);
+                        let dy = tokens[base + 1].parse::<f64>().unwrap_or(0.0);
+                        let dz = tokens[base + 2].parse::<f64>().unwrap_or(0.0);
+                        displacements[m].push((dx, dy, dz));
+                    }
+                }
+                j += 1;
+            }
+
+            for m in 0..n_modes {
+                modes.push(NormalMode {
+                    frequency: freqs.get(m).copied().unwrap_or(0.0),
+                    reduced_mass: red_masses.get(m).copied().unwrap_or(0.0),
+                    force_constant: frc_consts.get(m).copied().unwrap_or(0.0),
+                    ir_intensity: ir_intens.get(m).copied().unwrap_or(0.0),
+                    displacements: displacements[m].clone(),
+                });
+            }
+
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+
+    if modes.is_empty() { None } else { Some(FrequencyData { modes }) }
+}
+
+fn parse_float_line(line: &str, prefix: &str) -> Vec<f64> {
+    if let Some(rest) = line.split(prefix).nth(1) {
+        rest.split_whitespace().filter_map(|s| s.parse::<f64>().ok()).collect()
+    } else {
+        Vec::new()
+    }
 }
 
 impl Parser for GaussianParser {
@@ -184,6 +256,14 @@ impl Parser for GaussianParser {
             raw_frames.push(frame_lines.join("\n"));
         }
 
+        // Extract frequency data
+        let n_atoms = if !raw_frames.is_empty() {
+            raw_frames[0].lines().next()
+                .and_then(|l| l.trim().parse::<usize>().ok())
+                .unwrap_or(0)
+        } else { 0 };
+        metadata.freq_data = parse_frequencies(&lines, n_atoms);
+
         Ok(ParseResult {
             raw_frames,
             metadata,
@@ -253,5 +333,22 @@ mod tests {
         assert!((e0 - (-244.967445782)).abs() < 1e-6);
         // Last frame (8th) has no SCF Done after it
         assert!(result.metadata.energies[7].is_none());
+    }
+
+    #[test]
+    fn test_gaussian_frequencies() {
+        let result = GaussianParser.parse(&test_data_path("freq.log")).unwrap();
+        assert!(result.metadata.freq_data.is_some());
+        let freq = result.metadata.freq_data.as_ref().unwrap();
+        assert_eq!(freq.mode_count(), 15);
+        assert!(freq.modes[0].is_imaginary());
+        assert!((freq.modes[0].frequency - (-234.0924)).abs() < 0.01);
+        assert_eq!(freq.modes[0].displacements.len(), 7);
+    }
+
+    #[test]
+    fn test_no_frequencies_in_opt() {
+        let result = GaussianParser.parse(&test_data_path("b3lyp-MeOON.log")).unwrap();
+        assert!(result.raw_frames.len() > 0);
     }
 }

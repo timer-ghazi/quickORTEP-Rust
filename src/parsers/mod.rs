@@ -16,6 +16,8 @@ pub struct TrajectoryMetadata {
     pub comments: Vec<String>,
     /// Additional per-trajectory metadata.
     pub extra: HashMap<String, String>,
+    /// Frequency/normal-mode data, if present.
+    pub freq_data: Option<crate::chem::normal_modes::FrequencyData>,
 }
 
 impl TrajectoryMetadata {
@@ -25,6 +27,7 @@ impl TrajectoryMetadata {
             energies: Vec::new(),
             comments: Vec::new(),
             extra: HashMap::new(),
+            freq_data: None,
         }
     }
 }
