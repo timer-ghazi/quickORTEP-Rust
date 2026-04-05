@@ -121,6 +121,30 @@ pub fn draw_all(
     }
 }
 
+/// Draw selection overlays on top of rendered objects.
+pub fn draw_selection_overlays(
+    objects: &[ZObject],
+    canvas: &mut dyn Canvas,
+    selection: &crate::ui::selection::SelectionState,
+    highlight_color: super::color::Color,
+) {
+    for obj in objects {
+        match obj {
+            ZObject::Atom { cx, cy, radius, atom_index, .. } => {
+                if selection.is_atom_selected(*atom_index) {
+                    canvas.draw_circle_border(*cx, *cy, *radius + 3.0, highlight_color, 2.0);
+                }
+            }
+            ZObject::Segment { x1, y1, x2, y2, bond_id, .. } => {
+                if selection.is_bond_selected(bond_id.0, bond_id.1) {
+                    canvas.draw_line(*x1, *y1, *x2, *y2, 5.0, highlight_color);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

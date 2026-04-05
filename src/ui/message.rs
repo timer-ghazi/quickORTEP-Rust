@@ -22,6 +22,12 @@ pub struct MessagePanel {
     expiry: Duration,
 }
 
+impl Default for MessagePanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MessagePanel {
     pub fn new() -> Self {
         Self { messages: Vec::new(), max_messages: 3, expiry: Duration::from_secs(5) }

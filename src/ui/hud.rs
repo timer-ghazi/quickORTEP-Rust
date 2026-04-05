@@ -2,6 +2,7 @@ use crate::render::canvas::Canvas;
 use crate::render::color::Color;
 use crate::ui::selection::SelectionState;
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_hud(
     canvas: &mut dyn Canvas,
     frame: usize,

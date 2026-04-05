@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::backend::x11::X11Backend;
 use crate::chem::bond_detection;
+use crate::chem::geometry;
 use crate::chem::molecule::Molecule;
 use crate::chem::trajectory::Trajectory;
 use crate::command::{Axis, Command};
@@ -14,6 +15,9 @@ use crate::render::molecule_renderer;
 use crate::render::ortep::OrtepMolecule;
 use crate::render::projection::ViewState;
 use crate::render::zobjects::ZObject;
+use crate::ui::hud;
+use crate::ui::message::MessagePanel;
+use crate::ui::selection::{self, HitResult, SelectionState};
 
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
@@ -26,6 +30,9 @@ pub struct AppState {
     pub config: RenderConfig,
     pub show_hydrogens: bool,
     pub show_labels: bool,
+    pub show_help: bool,
+    pub selection: SelectionState,
+    pub messages: MessagePanel,
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
@@ -49,6 +56,17 @@ impl AppState {
         let mut view = ViewState::new(width, height);
         fit_view(&ortep, &mut view, width, height);
 
+        let mut messages = MessagePanel::new();
+        messages.info(&format!(
+            "Loaded {} ({} atoms, {} frames)",
+            std::path::Path::new(file_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(file_path),
+            molecule.atom_count(),
+            frame_count,
+        ));
+
         Ok(Self {
             trajectory,
             current_frame: last_frame,
@@ -57,6 +75,9 @@ impl AppState {
             config,
             show_hydrogens: true,
             show_labels: false,
+            show_help: false,
+            selection: SelectionState::new(),
+            messages,
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
@@ -92,11 +113,27 @@ impl AppState {
             }
             Command::ToggleHydrogens => {
                 self.show_hydrogens = !self.show_hydrogens;
+                self.selection.clear();
                 self.rebuild_molecule();
+                let msg = if self.show_hydrogens { "Hydrogens shown" } else { "Hydrogens hidden" };
+                self.messages.info(msg);
                 self.needs_redraw = true;
             }
             Command::ToggleLabels => {
                 self.show_labels = !self.show_labels;
+                self.needs_redraw = true;
+            }
+            Command::ToggleHelp => {
+                self.show_help = !self.show_help;
+                self.needs_redraw = true;
+            }
+            Command::Select { x, y, mode } => {
+                self.handle_select(x, y, mode);
+                self.needs_redraw = true;
+            }
+            Command::ClearSelection => {
+                self.selection.clear();
+                self.messages.info("Selection cleared");
                 self.needs_redraw = true;
             }
             Command::NextFrame => self.go_to_frame(self.current_frame.saturating_add(1)),
@@ -117,6 +154,97 @@ impl AppState {
                 }
             }
             Command::Quit | Command::Redraw => {}
+        }
+    }
+
+    fn handle_select(&mut self, x: f64, y: f64, mode: selection::SelectMode) {
+        let hit = selection::hit_test(x, y, &self.zobjects, 3.0);
+
+        match hit {
+            Some(result) => {
+                self.selection.apply_hit(result.clone(), mode);
+                match result {
+                    HitResult::Atom(idx) => {
+                        if idx < self.molecule.atoms.len() {
+                            let atom = &self.molecule.atoms[idx];
+                            self.messages.info(&format!(
+                                "Selected {}{} ({:.3}, {:.3}, {:.3})",
+                                atom.symbol, atom.index, atom.x, atom.y, atom.z,
+                            ));
+                        }
+                    }
+                    HitResult::Bond(a1, a2) => {
+                        if a1 < self.molecule.atoms.len() && a2 < self.molecule.atoms.len() {
+                            let sym1 = &self.molecule.atoms[a1].symbol;
+                            let idx1 = self.molecule.atoms[a1].index;
+                            let sym2 = &self.molecule.atoms[a2].symbol;
+                            let idx2 = self.molecule.atoms[a2].index;
+                            self.messages.info(&format!("Selected bond {}{}-{}{}", sym1, idx1, sym2, idx2));
+                        }
+                    }
+                }
+                self.show_measurements();
+            }
+            None => {
+                if mode == selection::SelectMode::Replace {
+                    self.selection.clear();
+                }
+            }
+        }
+    }
+
+    fn show_measurements(&mut self) {
+        let atoms = &self.selection.selected_atoms;
+        let mol = &self.molecule;
+
+        match atoms.len() {
+            2 => {
+                if atoms[0] < mol.atoms.len() && atoms[1] < mol.atoms.len() {
+                    let a = &mol.atoms[atoms[0]];
+                    let b = &mol.atoms[atoms[1]];
+                    let aa = crate::chem::atom::Atom::new(&a.symbol, a.x, a.y, a.z);
+                    let ba = crate::chem::atom::Atom::new(&b.symbol, b.x, b.y, b.z);
+                    let dist = geometry::distance(&aa, &ba);
+                    self.messages.info(&format!(
+                        "Distance {}{}-{}{}: {:.4} A",
+                        a.symbol, a.index, b.symbol, b.index, dist,
+                    ));
+                }
+            }
+            3 => {
+                if atoms.iter().all(|&i| i < mol.atoms.len()) {
+                    let a = &mol.atoms[atoms[0]];
+                    let b = &mol.atoms[atoms[1]];
+                    let c = &mol.atoms[atoms[2]];
+                    let aa = crate::chem::atom::Atom::new(&a.symbol, a.x, a.y, a.z);
+                    let ba = crate::chem::atom::Atom::new(&b.symbol, b.x, b.y, b.z);
+                    let ca = crate::chem::atom::Atom::new(&c.symbol, c.x, c.y, c.z);
+                    let ang = geometry::angle(&aa, &ba, &ca);
+                    self.messages.info(&format!(
+                        "Angle {}{}-{}{}-{}{}: {:.2} deg",
+                        a.symbol, a.index, b.symbol, b.index, c.symbol, c.index, ang,
+                    ));
+                }
+            }
+            4 => {
+                if atoms.iter().all(|&i| i < mol.atoms.len()) {
+                    let a = &mol.atoms[atoms[0]];
+                    let b = &mol.atoms[atoms[1]];
+                    let c = &mol.atoms[atoms[2]];
+                    let d = &mol.atoms[atoms[3]];
+                    let aa = crate::chem::atom::Atom::new(&a.symbol, a.x, a.y, a.z);
+                    let ba = crate::chem::atom::Atom::new(&b.symbol, b.x, b.y, b.z);
+                    let ca = crate::chem::atom::Atom::new(&c.symbol, c.x, c.y, c.z);
+                    let da = crate::chem::atom::Atom::new(&d.symbol, d.x, d.y, d.z);
+                    let dihed = geometry::dihedral(&aa, &ba, &ca, &da);
+                    self.messages.info(&format!(
+                        "Dihedral {}{}-{}{}-{}{}-{}{}: {:.2} deg",
+                        a.symbol, a.index, b.symbol, b.index,
+                        c.symbol, c.index, d.symbol, d.index, dihed,
+                    ));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -163,6 +291,12 @@ impl AppState {
 
         molecule_renderer::draw_all(&zobjects, canvas, &self.config, self.view.scale);
 
+        // Selection overlays
+        molecule_renderer::draw_selection_overlays(
+            &zobjects, canvas, &self.selection, Color::new(255, 200, 0),
+        );
+
+        // Labels on top
         if self.show_labels {
             for obj in &zobjects {
                 if let ZObject::Atom { cx, cy, radius, label: Some(text), .. } = obj {
@@ -176,27 +310,64 @@ impl AppState {
         }
 
         // HUD
-        let frame_info = format!(
-            "Frame {}/{} | Atoms: {} | Bonds: {}",
-            self.current_frame + 1,
+        hud::draw_hud(
+            canvas,
+            self.current_frame,
             self.trajectory.frame_count(),
             self.molecule.atoms.len(),
             self.molecule.bonds.len(),
+            self.view.scale,
+            self.trajectory.energy(self.current_frame),
+            self.show_hydrogens,
+            &self.selection,
+            self.config.border_color,
         );
-        canvas.draw_text(10.0, 690.0, &frame_info, self.config.border_color, 12.0);
 
-        if let Some(energy) = self.trajectory.energy(self.current_frame) {
-            let energy_str = format!("E = {:.6} Ha", energy);
-            canvas.draw_text(10.0, 675.0, &energy_str, self.config.border_color, 12.0);
-        }
+        // Messages
+        self.messages.draw(canvas, self.config.border_color);
 
-        if !self.show_hydrogens {
-            canvas.draw_text(10.0, 660.0, "[H hidden]", Color::new(200, 200, 0), 12.0);
+        // Help overlay
+        if self.show_help {
+            draw_help(canvas);
         }
 
         canvas.flush();
         self.zobjects = zobjects;
     }
+}
+
+fn draw_help(canvas: &mut dyn Canvas) {
+    let (w, h) = canvas.size();
+    let bw = 350.0;
+    let bh = 320.0;
+    let bx = (w as f64 - bw) / 2.0;
+    let by = (h as f64 - bh) / 2.0;
+
+    canvas.draw_filled_rect(bx, by, bw, bh, Color::new(0, 0, 0));
+    let c = Color::new(0, 200, 200);
+    let wc = Color::WHITE;
+    let mut y = by + 20.0;
+    let lh = 16.0;
+
+    canvas.draw_text(bx + 10.0, y, "=== quickORTEP Help ===", c, 14.0); y += lh * 1.5;
+    canvas.draw_text(bx + 10.0, y, "h/l j/k u/o  Rotate Y/X/Z", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "H/L J/K      Pan", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "n/m          Zoom in/out", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "[ / ]        Prev/next frame", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "{ / }        First/last frame", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "- / =        Min/max energy", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "d            Toggle hydrogens", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "#            Toggle labels", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "F            Fit to window", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "r            Reset view", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "c            Clear selection", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "Click        Select atom/bond", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "Shift+Click  Toggle selection", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "Mouse drag   Rotate view", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "Right drag   Pan view", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "Scroll       Zoom", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "?            Toggle this help", wc, 12.0); y += lh;
+    canvas.draw_text(bx + 10.0, y, "q / Escape   Quit", wc, 12.0);
 }
 
 fn fit_view(molecule: &OrtepMolecule, view: &mut ViewState, width: u32, height: u32) {
@@ -227,7 +398,6 @@ fn strip_hydrogens(mol: &mut Molecule) {
         .filter(|(_, a)| a.symbol != "H")
         .map(|(i, _)| i)
         .collect();
-
     let new_atoms: Vec<_> = keep.iter().map(|&i| mol.atoms[i].clone()).collect();
     let n = new_atoms.len();
     let mut new_bond_matrix = vec![vec![0.0; n]; n];
@@ -287,6 +457,13 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                 }
                 _ => {}
             }
+        }
+
+        // Prune expired messages
+        let had_messages = !app.messages.is_empty();
+        app.messages.prune();
+        if had_messages && app.messages.is_empty() {
+            app.needs_redraw = true;
         }
 
         if app.needs_redraw {
