@@ -55,6 +55,12 @@ pub enum Command {
     // File
     ReloadFile,
 
+    // Normal modes
+    ToggleVectors,
+    NextMode,
+    PrevMode,
+    AdjustVectorScale { delta: f64 },
+
     Quit,
     Redraw,
 }

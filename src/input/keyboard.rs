@@ -49,6 +49,11 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
     const XK_G: u32 = 0x67;
     const XK_A: u32 = 0x61;
     const XK_R_UPPER: u32 = 0x52;
+    const XK_V: u32 = 0x76;
+    const XK_COMMA: u32 = 0x2c;
+    const XK_PERIOD: u32 = 0x2e;
+    const XK_LESS: u32 = 0x3c;
+    const XK_GREATER: u32 = 0x3e;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -ROTATION_INCREMENT }),
@@ -109,6 +114,12 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
         XK_G => Some(Command::ToggleGrid),
         XK_A => Some(Command::ToggleAxes),
         XK_R_UPPER => Some(Command::ReloadFile),
+
+        XK_V => Some(Command::ToggleVectors),
+        XK_COMMA => Some(Command::PrevMode),
+        XK_PERIOD => Some(Command::NextMode),
+        XK_LESS => Some(Command::AdjustVectorScale { delta: -0.2 }),
+        XK_GREATER => Some(Command::AdjustVectorScale { delta: 0.2 }),
 
         _ => None,
     }

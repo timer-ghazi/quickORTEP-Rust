@@ -115,24 +115,24 @@ fn parse_frequencies(lines: &[&str], n_atoms: usize) -> Option<FrequencyData> {
                 if j >= lines.len() { break; }
                 let tokens: Vec<&str> = lines[j].split_whitespace().collect();
                 if tokens.len() >= 2 + n_modes * 3 {
-                    for m in 0..n_modes {
+                    for (m, disp) in displacements.iter_mut().enumerate().take(n_modes) {
                         let base = 2 + m * 3;
                         let dx = tokens[base].parse::<f64>().unwrap_or(0.0);
                         let dy = tokens[base + 1].parse::<f64>().unwrap_or(0.0);
                         let dz = tokens[base + 2].parse::<f64>().unwrap_or(0.0);
-                        displacements[m].push((dx, dy, dz));
+                        disp.push((dx, dy, dz));
                     }
                 }
                 j += 1;
             }
 
-            for m in 0..n_modes {
+            for (m, disp) in displacements.into_iter().enumerate().take(n_modes) {
                 modes.push(NormalMode {
                     frequency: freqs.get(m).copied().unwrap_or(0.0),
                     reduced_mass: red_masses.get(m).copied().unwrap_or(0.0),
                     force_constant: frc_consts.get(m).copied().unwrap_or(0.0),
                     ir_intensity: ir_intens.get(m).copied().unwrap_or(0.0),
-                    displacements: displacements[m].clone(),
+                    displacements: disp,
                 });
             }
 

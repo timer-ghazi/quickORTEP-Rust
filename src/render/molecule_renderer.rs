@@ -78,6 +78,61 @@ pub fn render(
         objects.extend(segments);
     }
 
+    // Render displacement vectors as arrows
+    if !molecule.vectors.is_empty() && molecule.vectors.len() == molecule.atoms.len() {
+        let arrow_length = 0.3 * view.scale;
+        let arrow_width_ratio = 0.6;
+        let shaft_thickness = (0.05 * view.scale).max(1.0);
+        let vector_color = super::color::Color::new(255, 50, 50);
+
+        for (i, atom) in molecule.atoms.iter().enumerate() {
+            if let Some(&(dx, dy, dz)) = molecule.vectors.get(i) {
+                let magnitude = (dx * dx + dy * dy + dz * dz).sqrt();
+                if magnitude < 0.001 { continue; }
+
+                let scale = molecule.vector_scale;
+                let start = rot * Vector3::new(atom.x, atom.y, atom.z);
+                let end = rot * Vector3::new(
+                    atom.x + dx * scale,
+                    atom.y + dy * scale,
+                    atom.z + dz * scale,
+                );
+
+                let sx1 = start.x * view.scale + view.offset_x;
+                let sy1 = start.y * view.scale + view.offset_y;
+                let sx2 = end.x * view.scale + view.offset_x;
+                let sy2 = end.y * view.scale + view.offset_y;
+                let z_mid = (start.z + end.z) / 2.0;
+
+                objects.push(ZObject::Segment {
+                    x1: sx1, y1: sy1, x2: sx2, y2: sy2,
+                    z: z_mid, thickness: shaft_thickness,
+                    color: vector_color, bond_id: (usize::MAX, usize::MAX),
+                });
+
+                let dir_x = sx2 - sx1;
+                let dir_y = sy2 - sy1;
+                let dir_len = (dir_x * dir_x + dir_y * dir_y).sqrt();
+                if dir_len > 1.0 {
+                    let ux = dir_x / dir_len;
+                    let uy = dir_y / dir_len;
+                    let px = -uy;
+                    let py = ux;
+                    let half_w = arrow_length * arrow_width_ratio * 0.5;
+
+                    objects.push(ZObject::ArrowHead {
+                        points: [
+                            (sx2, sy2),
+                            (sx2 - ux * arrow_length + px * half_w, sy2 - uy * arrow_length + py * half_w),
+                            (sx2 - ux * arrow_length - px * half_w, sy2 - uy * arrow_length - py * half_w),
+                        ],
+                        z: end.z, color: vector_color, filled: true,
+                    });
+                }
+            }
+        }
+    }
+
     z_sort(&mut objects);
     objects
 }

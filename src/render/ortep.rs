@@ -43,6 +43,8 @@ pub struct OrtepAtom {
 pub struct OrtepMolecule {
     pub atoms: Vec<OrtepAtom>,
     pub bonds: Vec<Bond>,
+    pub vectors: Vec<(f64, f64, f64)>,
+    pub vector_scale: f64,
 }
 
 impl OrtepMolecule {
@@ -80,7 +82,7 @@ impl OrtepMolecule {
             }
         }
 
-        Self { atoms, bonds }
+        Self { atoms, bonds, vectors: Vec::new(), vector_scale: 1.0 }
     }
 }
 

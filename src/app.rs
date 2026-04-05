@@ -31,6 +31,18 @@ use crate::render::axes;
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
 
+pub struct ModeViewerState {
+    pub current_mode: usize,
+    pub scale: f64,
+    pub visible: bool,
+}
+
+impl Default for ModeViewerState {
+    fn default() -> Self {
+        Self { current_mode: 0, scale: 1.0, visible: false }
+    }
+}
+
 #[allow(dead_code)]
 pub struct AppState {
     pub trajectory: Trajectory,
@@ -48,6 +60,7 @@ pub struct AppState {
     pub messages: MessagePanel,
     pub show_grid: bool,
     pub show_axes: bool,
+    pub mode_viewer: ModeViewerState,
     pub bond_edits: BondEditTracker,
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
@@ -100,6 +113,7 @@ impl AppState {
             messages,
             show_grid: true,
             show_axes: false,
+            mode_viewer: ModeViewerState::default(),
             bond_edits: BondEditTracker::new(),
             zobjects: Vec::new(),
             needs_redraw: true,
@@ -258,6 +272,39 @@ impl AppState {
             }
             Command::ReloadFile => {
                 self.reload_file();
+            }
+            Command::ToggleVectors => {
+                self.mode_viewer.visible = !self.mode_viewer.visible;
+                self.update_vectors();
+                self.needs_redraw = true;
+            }
+            Command::NextMode => {
+                if let Some(ref freq) = self.trajectory.metadata.freq_data {
+                    if freq.mode_count() > 0 {
+                        self.mode_viewer.current_mode = (self.mode_viewer.current_mode + 1) % freq.mode_count();
+                        self.update_vectors();
+                        self.needs_redraw = true;
+                    }
+                }
+            }
+            Command::PrevMode => {
+                if let Some(ref freq) = self.trajectory.metadata.freq_data {
+                    if freq.mode_count() > 0 {
+                        self.mode_viewer.current_mode = if self.mode_viewer.current_mode == 0 {
+                            freq.mode_count() - 1
+                        } else {
+                            self.mode_viewer.current_mode - 1
+                        };
+                        self.update_vectors();
+                        self.needs_redraw = true;
+                    }
+                }
+            }
+            Command::AdjustVectorScale { delta } => {
+                self.mode_viewer.scale = (self.mode_viewer.scale + delta).clamp(0.2, 10.0);
+                self.update_vectors();
+                self.messages.info(&format!("Vector scale: {:.1}", self.mode_viewer.scale));
+                self.needs_redraw = true;
             }
             Command::Quit | Command::Redraw => {}
         }
@@ -510,6 +557,30 @@ impl AppState {
                 strip_hydrogens(&mut mol);
             }
             self.molecule = OrtepMolecule::from_molecule(&mol);
+        }
+    }
+
+    fn update_vectors(&mut self) {
+        if !self.mode_viewer.visible {
+            self.molecule.vectors.clear();
+            self.molecule.vector_scale = 1.0;
+            return;
+        }
+        if let Some(ref freq) = self.trajectory.metadata.freq_data {
+            let idx = self.mode_viewer.current_mode;
+            if idx < freq.modes.len() {
+                let mode = &freq.modes[idx];
+                self.molecule.vectors = mode.displacements.clone();
+                self.molecule.vector_scale = self.mode_viewer.scale;
+                let imag = if mode.is_imaginary() { " (imaginary)" } else { "" };
+                self.messages.info(&format!(
+                    "Mode {}/{}: {:.1} cm-1{} | IR: {:.1} KM/mol",
+                    idx + 1, freq.mode_count(), mode.frequency, imag, mode.ir_intensity,
+                ));
+            }
+        } else {
+            self.messages.info("No frequency data available");
+            self.mode_viewer.visible = false;
         }
     }
 
