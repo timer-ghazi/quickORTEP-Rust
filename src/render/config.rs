@@ -34,6 +34,8 @@ pub struct RenderConfig {
     pub graph_axis_color: Color,
     pub graph_data_color: Color,
     pub graph_indicator_color: Color,
+    pub grid_major_color: Color,
+    pub grid_minor_color: Color,
 }
 
 impl RenderConfig {
@@ -56,6 +58,8 @@ impl RenderConfig {
             graph_axis_color: Color::new(0, 179, 136),
             graph_data_color: Color::new(0, 255, 170),
             graph_indicator_color: Color::new(119, 255, 221),
+            grid_major_color: Color::new(6, 24, 31),
+            grid_minor_color: Color::new(5, 16, 21),
         }
     }
 
@@ -72,6 +76,8 @@ impl RenderConfig {
             graph_axis_color: Color::BLACK,
             graph_data_color: Color::new(255, 0, 0),
             graph_indicator_color: Color::new(0, 0, 255),
+            grid_major_color: Color::new(200, 200, 200),
+            grid_minor_color: Color::new(220, 220, 220),
             ..Self::scifi()
         }
     }
@@ -90,6 +96,8 @@ impl RenderConfig {
             graph_axis_color: Color::new(180, 180, 180),
             graph_data_color: Color::new(255, 100, 100),
             graph_indicator_color: Color::new(100, 100, 255),
+            grid_major_color: Color::new(10, 61, 77),
+            grid_minor_color: Color::new(15, 71, 87),
             ..Self::scifi()
         }
     }
@@ -108,6 +116,8 @@ impl RenderConfig {
             graph_axis_color: Color::new(0, 200, 0),
             graph_data_color: Color::new(0, 255, 120),
             graph_indicator_color: Color::new(180, 255, 180),
+            grid_major_color: Color::new(0, 30, 0),
+            grid_minor_color: Color::new(0, 20, 0),
             ..Self::scifi()
         }
     }
@@ -125,6 +135,8 @@ impl RenderConfig {
             graph_axis_color: Color::BLACK,
             graph_data_color: Color::new(200, 0, 0),
             graph_indicator_color: Color::new(0, 0, 200),
+            grid_major_color: Color::new(220, 220, 220),
+            grid_minor_color: Color::new(235, 235, 235),
             ..Self::scifi()
         }
     }
@@ -150,6 +162,8 @@ impl RenderConfig {
         self.graph_axis_color = next.graph_axis_color;
         self.graph_data_color = next.graph_data_color;
         self.graph_indicator_color = next.graph_indicator_color;
+        self.grid_major_color = next.grid_major_color;
+        self.grid_minor_color = next.grid_minor_color;
     }
 }
 

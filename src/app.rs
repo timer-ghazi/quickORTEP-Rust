@@ -20,10 +20,13 @@ use crate::render::projection::ViewState;
 use crate::render::zobjects::ZObject;
 use crate::render::effects::Effects3DMode;
 use crate::render::fog::{self, FogState};
+use crate::ui::bond_edit::{BondEdit, BondEditTracker};
 use crate::ui::graph::{self, GraphMode, GraphState};
 use crate::ui::hud;
 use crate::ui::message::MessagePanel;
 use crate::ui::selection::{self, HitResult, SelectionState};
+use crate::render::grid;
+use crate::render::axes;
 
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
@@ -43,6 +46,9 @@ pub struct AppState {
     pub graph: GraphState,
     pub selection: SelectionState,
     pub messages: MessagePanel,
+    pub show_grid: bool,
+    pub show_axes: bool,
+    pub bond_edits: BondEditTracker,
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
@@ -92,6 +98,9 @@ impl AppState {
             graph: GraphState::default(),
             selection: SelectionState::new(),
             messages,
+            show_grid: true,
+            show_axes: false,
+            bond_edits: BondEditTracker::new(),
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
@@ -220,6 +229,35 @@ impl AppState {
                     self.messages.info("Standard orientation applied");
                     self.needs_redraw = true;
                 }
+            }
+            Command::CycleBondType => {
+                self.cycle_selected_bond_type();
+            }
+            Command::ToggleBond => {
+                self.toggle_bond();
+            }
+            Command::ToggleBondPropagation => {
+                self.bond_edits.toggle_propagation();
+                let msg = if self.bond_edits.propagate { "Bond propagation: ON" } else { "Bond propagation: OFF" };
+                self.messages.info(msg);
+                self.needs_redraw = true;
+            }
+            Command::ClearBondEdits => {
+                self.bond_edits.clear();
+                self.rebuild_molecule();
+                self.messages.info("Bond edits cleared");
+                self.needs_redraw = true;
+            }
+            Command::ToggleGrid => {
+                self.show_grid = !self.show_grid;
+                self.needs_redraw = true;
+            }
+            Command::ToggleAxes => {
+                self.show_axes = !self.show_axes;
+                self.needs_redraw = true;
+            }
+            Command::ReloadFile => {
+                self.reload_file();
             }
             Command::Quit | Command::Redraw => {}
         }
@@ -362,6 +400,90 @@ impl AppState {
         self.needs_redraw = true;
     }
 
+    fn cycle_selected_bond_type(&mut self) {
+        if self.selection.selected_bonds.is_empty() {
+            self.messages.info("No bond selected");
+            return;
+        }
+        for &(a1, a2) in &self.selection.selected_bonds {
+            if let Some(bond) = self.molecule.bonds.iter_mut().find(|b| {
+                (b.atom1 == a1 && b.atom2 == a2) || (b.atom1 == a2 && b.atom2 == a1)
+            }) {
+                bond.kind = bond.kind.next();
+                let kind_name = match bond.kind {
+                    crate::render::ortep::BondKind::Covalent => "Covalent",
+                    crate::render::ortep::BondKind::Nci => "NCI",
+                    crate::render::ortep::BondKind::Ts => "TS",
+                    crate::render::ortep::BondKind::Distance => "Distance",
+                };
+                self.messages.info(&format!("Bond type: {}", kind_name));
+                self.bond_edits.record(BondEdit::ChangeType { atom1: a1, atom2: a2, kind: bond.kind });
+            }
+        }
+        self.needs_redraw = true;
+    }
+
+    fn toggle_bond(&mut self) {
+        if self.selection.selected_atoms.len() == 2 {
+            let a1 = self.selection.selected_atoms[0];
+            let a2 = self.selection.selected_atoms[1];
+            let existing = self.molecule.bonds.iter().position(|b| {
+                (b.atom1 == a1 && b.atom2 == a2) || (b.atom1 == a2 && b.atom2 == a1)
+            });
+            if let Some(pos) = existing {
+                self.molecule.bonds.remove(pos);
+                self.bond_edits.record(BondEdit::Remove { atom1: a1, atom2: a2 });
+                self.messages.info("Bond deleted");
+            } else {
+                self.molecule.bonds.push(crate::render::ortep::Bond {
+                    atom1: a1, atom2: a2, kind: crate::render::ortep::BondKind::Covalent,
+                });
+                self.bond_edits.record(BondEdit::Add {
+                    atom1: a1, atom2: a2, kind: crate::render::ortep::BondKind::Covalent,
+                });
+                self.messages.info("Bond created");
+            }
+            self.needs_redraw = true;
+            return;
+        }
+        if self.selection.selected_bonds.len() == 1 {
+            let (a1, a2) = self.selection.selected_bonds[0];
+            self.molecule.bonds.retain(|b| {
+                !((b.atom1 == a1 && b.atom2 == a2) || (b.atom1 == a2 && b.atom2 == a1))
+            });
+            self.bond_edits.record(BondEdit::Remove { atom1: a1, atom2: a2 });
+            self.selection.clear();
+            self.messages.info("Bond deleted");
+            self.needs_redraw = true;
+            return;
+        }
+        self.messages.info("Select 2 atoms or 1 bond to toggle");
+    }
+
+    fn reload_file(&mut self) {
+        let result = match crate::parsers::load_file(&self.file_path) {
+            Ok(r) => r,
+            Err(e) => {
+                self.messages.error(&format!("Reload failed: {}", e));
+                return;
+            }
+        };
+        let mut trajectory = Trajectory::new(result.raw_frames, result.metadata, &self.file_path);
+        let frame = self.current_frame.min(trajectory.frame_count().saturating_sub(1));
+        if let Ok(mut mol) = trajectory.get_frame_cloned(frame) {
+            bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
+            nci::detect_hydrogen_bonds(&mut mol);
+            if !self.show_hydrogens {
+                strip_hydrogens(&mut mol);
+            }
+            self.molecule = OrtepMolecule::from_molecule(&mol);
+            self.trajectory = trajectory;
+            self.current_frame = frame;
+            self.messages.info(&format!("Reloaded ({} frames)", self.trajectory.frame_count()));
+            self.needs_redraw = true;
+        }
+    }
+
     fn go_to_frame(&mut self, index: usize) {
         let max = self.trajectory.frame_count().saturating_sub(1);
         let clamped = index.min(max);
@@ -393,6 +515,11 @@ impl AppState {
 
     pub fn render(&mut self, canvas: &mut dyn Canvas) {
         canvas.clear(self.config.background);
+
+        // Grid (behind everything)
+        if self.show_grid {
+            grid::draw_grid(canvas, &self.view, self.config.grid_major_color, self.config.grid_minor_color);
+        }
 
         let mut zobjects = molecule_renderer::render(&self.molecule, &self.view, &self.config);
 
