@@ -1,5 +1,7 @@
+use serde::Deserialize;
+
 /// RGB color.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct Color {
     pub r: u8,
     pub g: u8,
