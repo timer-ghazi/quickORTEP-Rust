@@ -25,6 +25,25 @@ impl ZObject {
             ZObject::ArrowHead { z, .. } => *z,
         }
     }
+
+    pub fn color(&self) -> Color {
+        match self {
+            ZObject::Atom { color, .. } => *color,
+            ZObject::Segment { color, .. } => *color,
+            ZObject::ArrowHead { color, .. } => *color,
+        }
+    }
+
+    pub fn set_color(&mut self, new_color: Color) {
+        match self {
+            ZObject::Atom { color, border_color, .. } => {
+                *color = new_color;
+                *border_color = new_color;
+            }
+            ZObject::Segment { color, .. } => *color = new_color,
+            ZObject::ArrowHead { color, .. } => *color = new_color,
+        }
+    }
 }
 
 pub fn z_sort(objects: &mut [ZObject]) {
