@@ -682,4 +682,14 @@ mod tests {
             "Config: using defaults (copy quickortep.toml to working directory to customize)"
         );
     }
+
+    #[test]
+    fn test_shipped_config_parses() {
+        let toml_str = include_str!("../../quickortep.toml");
+        let cf: ConfigFile = toml::from_str(toml_str).unwrap();
+        let rc = resolve(&cf);
+        // Should resolve to scifi defaults since all values are commented out
+        assert_eq!(rc.theme_name, ThemeName::SciFi);
+        assert_eq!(rc.background, Color::new(8, 12, 20));
+    }
 }

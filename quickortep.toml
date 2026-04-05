@@ -1,0 +1,147 @@
+# ===========================================
+# quickORTEP Configuration
+# ===========================================
+# Copy this file to your working directory and edit as needed.
+# All fields are optional — omitted values use built-in defaults.
+# Colors are specified as [R, G, B] arrays (0-255).
+
+# ------------------------------------------
+# Theme
+# ------------------------------------------
+# Base theme to inherit from: scifi, light, dark, matrix, print
+# Override individual colors below, or omit to use the base theme's colors.
+[theme]
+base = "scifi"
+# background = [8, 12, 20]
+# border_color = [0, 221, 170]
+# covalent_bond_color = [54, 177, 163]
+# nci_bond_color = [0, 179, 136]
+# ts_bond_color = [68, 221, 170]
+# distance_bond_color = [100, 255, 200]
+# hud_color = [0, 255, 170]
+# message_color = [68, 221, 204]
+# selection_color = [51, 153, 255]
+# graph_axis_color = [0, 179, 136]
+# graph_data_color = [0, 255, 170]
+# graph_indicator_color = [119, 255, 221]
+# grid_major_color = [6, 24, 31]
+# grid_minor_color = [5, 16, 21]
+
+# ------------------------------------------
+# Atom rendering
+# ------------------------------------------
+[atoms]
+# scale = 0.4                  # Fraction of covalent radius used for display size
+# border_thickness = 0.02      # Border thickness in Angstroms
+# min_radius_px = 2.0          # Minimum atom radius in pixels
+# meridian_flatten = 0.4       # ORTEP meridian arc flattening factor
+
+[atoms.shadow]
+# offset_x = 2.0              # Horizontal shadow offset in pixels
+# offset_y = 3.0              # Vertical shadow offset in pixels
+# radius_factor = 1.1         # Shadow radius relative to atom radius
+# darkness = 40               # Shadow color intensity (0=black, 255=white)
+
+[atoms.highlight]
+# size_ratio = 0.3            # Highlight size relative to atom radius
+# offset_ratio = 0.4          # Highlight offset from center (toward upper-left)
+# brightness_factor = 1.5     # Highlight brightness multiplier
+
+[atoms.labels]
+# font_size = 12.0            # Atom label font size
+# padding = 2.0               # Padding around label text
+
+# ------------------------------------------
+# Bond rendering
+# ------------------------------------------
+[bonds.covalent]
+# thickness = 0.18            # Bond thickness in Angstroms
+# segment_length = 0.22       # Segment length for Z-ordering (Angstroms)
+# min_taper = 0.5             # Minimum taper factor (thinnest part)
+# taper_range = 0.5           # Difference between thickest and thinnest
+
+[bonds.nci]
+# thickness_ratio = 0.4       # NCI thickness relative to covalent bonds
+
+[bonds.ts]
+# thickness = 0.12            # Transition state bond thickness (Angstroms)
+
+[bonds.distance]
+# thickness = 0.05            # Distance bond thickness (Angstroms)
+
+# ------------------------------------------
+# Vector rendering (normal modes)
+# ------------------------------------------
+[vectors]
+# thickness = 0.05            # Vector shaft thickness in Angstroms
+# arrowhead_length = 0.3      # Arrowhead length in Angstroms
+# arrowhead_width_ratio = 0.6 # Arrowhead width as ratio of length
+
+# ------------------------------------------
+# Coordinate axes
+# ------------------------------------------
+[axes]
+# length = 2.0                # Axis length in Angstroms
+# x_color = [255, 0, 0]       # X-axis color (red)
+# y_color = [0, 255, 0]       # Y-axis color (green)
+# z_color = [0, 0, 255]       # Z-axis color (blue)
+# thickness_multiplier = 1.2  # Axis thickness relative to vector thickness
+
+# ------------------------------------------
+# Grid
+# ------------------------------------------
+[grid]
+# major_spacing = 1.0         # Major grid spacing in Angstroms
+# minor_divisions = 2         # Subdivisions between major lines
+# major_thickness = 2.0       # Major grid line thickness in pixels
+# minor_thickness = 1.0       # Minor grid line thickness in pixels
+
+# ------------------------------------------
+# Fog
+# ------------------------------------------
+[fog]
+# density = 1.5               # Fog density (higher = more fog)
+# adjustment_step = 0.1       # Fog density change per keypress
+
+# ------------------------------------------
+# Interaction
+# ------------------------------------------
+[interaction]
+# rotation_increment_deg = 5.0     # Degrees per rotation keypress
+# pan_increment = 10.0             # Pixels per pan keypress
+# key_zoom_factor = 1.05           # Zoom multiplier per keypress
+# mouse_zoom_factor = 1.1          # Zoom multiplier per scroll tick
+# mouse_rotation_sensitivity = 0.5 # Degrees per pixel of mouse drag
+
+# ------------------------------------------
+# HUD (heads-up display)
+# ------------------------------------------
+[hud]
+# font_size = 14.0            # HUD text font size
+# line_spacing = 15.0         # Vertical spacing between HUD lines
+# x = 10.0                    # Left margin in pixels
+# y_offset = 75.0             # Distance from bottom of window
+
+# ------------------------------------------
+# Message panel
+# ------------------------------------------
+[messages]
+# font_size = 12.0            # Message text font size
+# max_messages = 3             # Maximum messages shown
+# line_spacing = 15.0         # Vertical spacing between messages
+# y_offset = 15.0             # Distance from bottom of window
+
+# ------------------------------------------
+# Graph
+# ------------------------------------------
+[graph]
+# thumbnail_width = 200.0     # Graph width in pixels
+# thumbnail_height = 100.0    # Graph height in pixels
+# thumbnail_margin = 15.0     # Margin from window edges
+
+# ------------------------------------------
+# Window
+# ------------------------------------------
+[window]
+# width = 700                 # Window width in pixels
+# height = 700                # Window height in pixels
