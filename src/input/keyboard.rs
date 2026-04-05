@@ -49,6 +49,8 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
     const XK_G: u32 = 0x67;
     const XK_A: u32 = 0x61;
     const XK_R_UPPER: u32 = 0x52;
+    const XK_W: u32 = 0x77;
+    const XK_T_UPPER: u32 = 0x54;
     const XK_V: u32 = 0x76;
     const XK_COMMA: u32 = 0x2c;
     const XK_PERIOD: u32 = 0x2e;
@@ -103,10 +105,12 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
         XK_PAREN_RIGHT => Some(Command::AdjustFogDensity { delta: 0.1 }),
         XK_3 => Some(Command::Cycle3DEffects),
         XK_T_LOWER => Some(Command::StandardOrientation),
+        XK_T_UPPER => Some(Command::StandardOrientationAllFrames),
         XK_P => Some(Command::CycleGraph),
 
         XK_S => Some(Command::ExportSvg),
         XK_X => Some(Command::ExportXyz),
+        XK_W => Some(Command::ExportGraphData),
 
         XK_B_LOWER => Some(Command::CycleBondType),
         XK_B_UPPER => Some(Command::ToggleBond),

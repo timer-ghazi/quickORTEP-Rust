@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
 
@@ -14,6 +14,7 @@ pub struct Message {
     pub text: String,
     pub level: MessageLevel,
     pub created: Instant,
+    pub timestamp: String,
 }
 
 pub struct MessagePanel {
@@ -34,7 +35,20 @@ impl MessagePanel {
     }
 
     pub fn push(&mut self, text: &str, level: MessageLevel) {
-        self.messages.push(Message { text: text.to_string(), level, created: Instant::now() });
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let total_secs = now.as_secs();
+        let hours = (total_secs / 3600) % 24;
+        let mins = (total_secs / 60) % 60;
+        let timestamp = format!("{:02}:{:02}", hours, mins);
+
+        self.messages.push(Message {
+            text: text.to_string(),
+            level,
+            created: Instant::now(),
+            timestamp,
+        });
         if self.messages.len() > self.max_messages {
             self.messages.remove(0);
         }
@@ -61,7 +75,8 @@ impl MessagePanel {
                 MessageLevel::Warning => Color::new(255, 200, 0),
                 MessageLevel::Error => Color::new(255, 50, 50),
             };
-            canvas.draw_text(x, y, &msg.text, color, 12.0);
+            let display_text = format!("[{}] : {}", msg.timestamp, msg.text);
+            canvas.draw_text(x, y, &display_text, color, 12.0);
             y -= line_height;
         }
     }

@@ -231,6 +231,9 @@ impl AppState {
             Command::ExportXyz => {
                 self.export_xyz();
             }
+            Command::ExportGraphData => {
+                self.export_graph_data();
+            }
             Command::StandardOrientation => {
                 if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
                     orientation::standard_orientation(&mut mol);
@@ -241,6 +244,20 @@ impl AppState {
                     }
                     self.molecule = OrtepMolecule::from_molecule(&mol);
                     self.messages.info("Standard orientation applied");
+                    self.needs_redraw = true;
+                }
+            }
+            Command::StandardOrientationAllFrames => {
+                if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
+                    orientation::standard_orientation(&mut mol);
+                    bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
+                    nci::detect_hydrogen_bonds(&mut mol);
+                    if !self.show_hydrogens {
+                        strip_hydrogens(&mut mol);
+                    }
+                    self.molecule = OrtepMolecule::from_molecule(&mol);
+                    fit_view(&self.molecule, &mut self.view, 700, 700);
+                    self.messages.info("Standard orientation (all frames) applied");
                     self.needs_redraw = true;
                 }
             }
@@ -443,6 +460,29 @@ impl AppState {
         match std::fs::write(&filename, &content) {
             Ok(()) => self.messages.info(&format!("XYZ exported: {}", filename)),
             Err(e) => self.messages.error(&format!("XYZ export failed: {}", e)),
+        }
+        self.needs_redraw = true;
+    }
+
+    fn export_graph_data(&mut self) {
+        let energies = self.trajectory.energy_trajectory(
+            crate::chem::trajectory::EnergyUnit::KcalPerMol,
+        );
+        if energies.iter().all(|e| e.is_none()) {
+            self.messages.info("No graph data to export");
+            return;
+        }
+        let filename = "quickORTEP_graph_data.txt";
+        let mut content = String::new();
+        content.push_str("# Frame  Energy(kcal/mol)\n");
+        for (i, e) in energies.iter().enumerate() {
+            if let Some(val) = e {
+                content.push_str(&format!("{:6}  {:12.4}\n", i + 1, val));
+            }
+        }
+        match std::fs::write(filename, &content) {
+            Ok(()) => self.messages.info(&format!("Graph data exported: {}", filename)),
+            Err(e) => self.messages.error(&format!("Export failed: {}", e)),
         }
         self.needs_redraw = true;
     }

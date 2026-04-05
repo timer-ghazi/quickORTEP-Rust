@@ -5,13 +5,19 @@ use crate::render::color::Color;
 pub enum GraphMode {
     Off,
     Energy,
+    BondLength,
+    Angle,
+    Dihedral,
 }
 
 impl GraphMode {
     pub fn next(self) -> Self {
         match self {
             GraphMode::Off => GraphMode::Energy,
-            GraphMode::Energy => GraphMode::Off,
+            GraphMode::Energy => GraphMode::BondLength,
+            GraphMode::BondLength => GraphMode::Angle,
+            GraphMode::Angle => GraphMode::Dihedral,
+            GraphMode::Dihedral => GraphMode::Off,
         }
     }
 }
@@ -91,7 +97,10 @@ mod tests {
     #[test]
     fn test_graph_mode_cycle() {
         assert_eq!(GraphMode::Off.next(), GraphMode::Energy);
-        assert_eq!(GraphMode::Energy.next(), GraphMode::Off);
+        assert_eq!(GraphMode::Energy.next(), GraphMode::BondLength);
+        assert_eq!(GraphMode::BondLength.next(), GraphMode::Angle);
+        assert_eq!(GraphMode::Angle.next(), GraphMode::Dihedral);
+        assert_eq!(GraphMode::Dihedral.next(), GraphMode::Off);
     }
 
     #[test]

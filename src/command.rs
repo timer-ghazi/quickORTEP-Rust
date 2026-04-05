@@ -38,9 +38,11 @@ pub enum Command {
     // Export
     ExportSvg,
     ExportXyz,
+    ExportGraphData,
 
     // Orientation
     StandardOrientation,
+    StandardOrientationAllFrames,
 
     // Bond editing
     CycleBondType,
