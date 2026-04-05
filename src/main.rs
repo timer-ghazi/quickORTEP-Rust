@@ -5,6 +5,7 @@ mod backend;
 mod command;
 mod input;
 mod app;
+mod ui;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

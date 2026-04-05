@@ -8,3 +8,5 @@ pub mod render;
 pub mod command;
 #[allow(dead_code)]
 pub mod input;
+#[allow(dead_code)]
+pub mod ui;
