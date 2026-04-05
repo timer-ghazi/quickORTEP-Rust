@@ -70,7 +70,12 @@ impl OrtepMolecule {
                     && j < mol.bond_matrix[i].len()
                     && mol.bond_matrix[i][j] > 0.0
                 {
-                    bonds.push(Bond { atom1: i, atom2: j, kind: BondKind::Covalent });
+                    let kind = if mol.bond_matrix[i][j] >= 1.0 {
+                        BondKind::Covalent
+                    } else {
+                        BondKind::Nci
+                    };
+                    bonds.push(Bond { atom1: i, atom2: j, kind });
                 }
             }
         }

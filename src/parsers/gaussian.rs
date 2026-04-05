@@ -34,7 +34,7 @@ fn parse_mp2_energy(line: &str) -> Option<f64> {
     let after_eq = after_eump2.split('=').nth(1)?;
     let token = after_eq.split_whitespace().next()?;
     // Replace D notation with E for standard float parsing
-    let normalized = token.replace('D', "E").replace('d', "E");
+    let normalized = token.replace(['D', 'd'], "E");
     normalized.parse::<f64>().ok()
 }
 
@@ -48,6 +48,7 @@ fn atomic_number_to_symbol(atomic_num: u8) -> Result<String, String> {
 /// Parse a Standard/Input orientation block starting after the header separator line.
 ///
 /// Returns (Vec<(symbol, x, y, z)>), reading lines until the closing "---" separator.
+#[allow(clippy::type_complexity)]
 fn parse_orientation_block(lines: &[&str], start: usize) -> Result<(Vec<(String, f64, f64, f64)>, usize), String> {
     let mut atoms = Vec::new();
     let mut i = start;

@@ -91,7 +91,7 @@ pub fn keysym_to_command(keysym: u32, shift: bool) -> Option<Command> {
         XK_PAREN_LEFT => Some(Command::AdjustFogDensity { delta: -0.1 }),
         XK_PAREN_RIGHT => Some(Command::AdjustFogDensity { delta: 0.1 }),
         XK_3 => Some(Command::Cycle3DEffects),
-        XK_T_LOWER => Some(Command::CycleTheme),
+        XK_T_LOWER => Some(Command::StandardOrientation),
         XK_P => Some(Command::CycleGraph),
 
         XK_S => Some(Command::ExportSvg),

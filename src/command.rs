@@ -39,6 +39,9 @@ pub enum Command {
     ExportSvg,
     ExportXyz,
 
+    // Orientation
+    StandardOrientation,
+
     Quit,
     Redraw,
 }

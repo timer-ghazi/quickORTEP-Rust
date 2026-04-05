@@ -4,6 +4,8 @@ use crate::backend::x11::X11Backend;
 use crate::chem::bond_detection;
 use crate::chem::geometry;
 use crate::chem::molecule::Molecule;
+use crate::chem::nci;
+use crate::chem::orientation;
 use crate::chem::trajectory::Trajectory;
 use crate::command::{Axis, Command};
 use crate::input::keyboard;
@@ -58,6 +60,7 @@ impl AppState {
 
         let mut molecule = trajectory.get_frame_cloned(last_frame)?;
         bond_detection::analyze_bonds(&mut molecule, bond_detection::DEFAULT_TOLERANCE);
+        nci::detect_hydrogen_bonds(&mut molecule);
 
         let ortep = OrtepMolecule::from_molecule(&molecule);
         let config = RenderConfig::default();
@@ -204,6 +207,19 @@ impl AppState {
             }
             Command::ExportXyz => {
                 self.export_xyz();
+            }
+            Command::StandardOrientation => {
+                if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
+                    orientation::standard_orientation(&mut mol);
+                    bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
+                    nci::detect_hydrogen_bonds(&mut mol);
+                    if !self.show_hydrogens {
+                        strip_hydrogens(&mut mol);
+                    }
+                    self.molecule = OrtepMolecule::from_molecule(&mol);
+                    self.messages.info("Standard orientation applied");
+                    self.needs_redraw = true;
+                }
             }
             Command::Quit | Command::Redraw => {}
         }
@@ -354,6 +370,7 @@ impl AppState {
         }
         if let Ok(mut mol) = self.trajectory.get_frame_cloned(clamped) {
             bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
+            nci::detect_hydrogen_bonds(&mut mol);
             if !self.show_hydrogens {
                 strip_hydrogens(&mut mol);
             }
@@ -366,6 +383,7 @@ impl AppState {
     fn rebuild_molecule(&mut self) {
         if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
             bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
+            nci::detect_hydrogen_bonds(&mut mol);
             if !self.show_hydrogens {
                 strip_hydrogens(&mut mol);
             }
