@@ -15,6 +15,9 @@ use crate::render::molecule_renderer;
 use crate::render::ortep::OrtepMolecule;
 use crate::render::projection::ViewState;
 use crate::render::zobjects::ZObject;
+use crate::render::effects::Effects3DMode;
+use crate::render::fog::{self, FogState};
+use crate::ui::graph::{self, GraphMode, GraphState};
 use crate::ui::hud;
 use crate::ui::message::MessagePanel;
 use crate::ui::selection::{self, HitResult, SelectionState};
@@ -32,6 +35,9 @@ pub struct AppState {
     pub show_hydrogens: bool,
     pub show_labels: bool,
     pub show_help: bool,
+    pub effects_3d: Effects3DMode,
+    pub fog: FogState,
+    pub graph: GraphState,
     pub selection: SelectionState,
     pub messages: MessagePanel,
     pub zobjects: Vec<ZObject>,
@@ -77,6 +83,9 @@ impl AppState {
             show_hydrogens: true,
             show_labels: false,
             show_help: false,
+            effects_3d: Effects3DMode::Off,
+            fog: FogState::default(),
+            graph: GraphState::default(),
             selection: SelectionState::new(),
             messages,
             zobjects: Vec::new(),
@@ -153,6 +162,41 @@ impl AppState {
                 if let Some(idx) = self.trajectory.max_energy_frame() {
                     self.go_to_frame(idx);
                 }
+            }
+            Command::ToggleFog => {
+                self.fog.enabled = !self.fog.enabled;
+                let msg = if self.fog.enabled {
+                    format!("Fog on (density {:.1})", self.fog.density)
+                } else {
+                    "Fog off".to_string()
+                };
+                self.messages.info(&msg);
+                self.needs_redraw = true;
+            }
+            Command::AdjustFogDensity { delta } => {
+                self.fog.density = (self.fog.density + delta).clamp(0.1, 5.0);
+                self.messages.info(&format!("Fog density: {:.1}", self.fog.density));
+                self.needs_redraw = true;
+            }
+            Command::Cycle3DEffects => {
+                self.effects_3d = self.effects_3d.next();
+                let msg = match self.effects_3d {
+                    Effects3DMode::Off => "3D effects: Off",
+                    Effects3DMode::Highlights => "3D effects: Highlights",
+                    Effects3DMode::Shadows => "3D effects: Shadows",
+                    Effects3DMode::Both => "3D effects: Both",
+                };
+                self.messages.info(msg);
+                self.needs_redraw = true;
+            }
+            Command::CycleTheme => {
+                self.config.cycle_theme();
+                self.messages.info("Theme changed");
+                self.needs_redraw = true;
+            }
+            Command::CycleGraph => {
+                self.graph.mode = self.graph.mode.next();
+                self.needs_redraw = true;
             }
             Command::Quit | Command::Redraw => {}
         }
@@ -290,9 +334,15 @@ impl AppState {
             }
         }
 
+        // Apply fog
+        if self.fog.enabled {
+            fog::apply_fog(&mut zobjects, self.config.background, self.fog.density);
+        }
+
         molecule_renderer::draw_all(
             &zobjects, canvas, &self.config, self.view.scale,
             Some((&self.selection, self.config.selection_color)),
+            self.effects_3d,
         );
 
         // Labels on top
@@ -324,6 +374,19 @@ impl AppState {
 
         // Messages
         self.messages.draw(canvas, self.config.hud_color);
+
+        // Graph
+        if self.graph.mode == GraphMode::Energy {
+            let energies = self.trajectory.energy_trajectory(
+                crate::chem::trajectory::EnergyUnit::KcalPerMol,
+            );
+            graph::draw_energy_graph(
+                canvas, &energies, self.current_frame,
+                self.config.graph_axis_color,
+                self.config.graph_data_color,
+                self.config.graph_indicator_color,
+            );
+        }
 
         // Help overlay
         if self.show_help {

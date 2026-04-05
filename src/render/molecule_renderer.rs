@@ -88,12 +88,18 @@ pub fn draw_all(
     config: &RenderConfig,
     scale: f64,
     selection: Option<(&crate::ui::selection::SelectionState, super::color::Color)>,
+    effects: super::effects::Effects3DMode,
 ) {
     for obj in objects {
         match obj {
             ZObject::Atom {
                 cx, cy, radius, color, border_color, atom_index, ..
             } => {
+                // Shadow (behind atom)
+                if effects.has_shadows() {
+                    super::effects::draw_shadow(canvas, *cx, *cy, *radius);
+                }
+
                 canvas.draw_filled_circle(*cx, *cy, *radius, *color);
 
                 let border_px = (config.atom_border_thickness * scale).max(1.0);
@@ -106,7 +112,12 @@ pub fn draw_all(
                 canvas.draw_arc(*cx, *cy, r, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
                 canvas.draw_arc(*cx, *cy, r * flatten, r, 270.0, 450.0, arc_thickness, *border_color);
 
-                // Selection overlay — drawn inline so it respects Z-order
+                // Highlight (on top of atom)
+                if effects.has_highlights() {
+                    super::effects::draw_highlight(canvas, *cx, *cy, *radius, *color);
+                }
+
+                // Selection overlay
                 if let Some((sel, highlight)) = selection {
                     if sel.is_atom_selected(*atom_index) {
                         canvas.draw_circle_border(*cx, *cy, *radius + 3.0, highlight, 2.0);

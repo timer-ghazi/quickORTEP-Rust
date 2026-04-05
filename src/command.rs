@@ -25,6 +25,16 @@ pub enum Command {
     GoToMinEnergy,
     GoToMaxEnergy,
     ToggleHelp,
+
+    // Visual effects
+    ToggleFog,
+    AdjustFogDensity { delta: f64 },
+    Cycle3DEffects,
+    CycleTheme,
+
+    // Graph
+    CycleGraph,
+
     Quit,
     Redraw,
 }
