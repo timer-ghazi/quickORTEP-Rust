@@ -87,11 +87,12 @@ pub fn draw_all(
     canvas: &mut dyn Canvas,
     config: &RenderConfig,
     scale: f64,
+    selection: Option<(&crate::ui::selection::SelectionState, super::color::Color)>,
 ) {
     for obj in objects {
         match obj {
             ZObject::Atom {
-                cx, cy, radius, color, border_color, ..
+                cx, cy, radius, color, border_color, atom_index, ..
             } => {
                 canvas.draw_filled_circle(*cx, *cy, *radius, *color);
 
@@ -104,11 +105,24 @@ pub fn draw_all(
 
                 canvas.draw_arc(*cx, *cy, r, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
                 canvas.draw_arc(*cx, *cy, r * flatten, r, 270.0, 450.0, arc_thickness, *border_color);
+
+                // Selection overlay — drawn inline so it respects Z-order
+                if let Some((sel, highlight)) = selection {
+                    if sel.is_atom_selected(*atom_index) {
+                        canvas.draw_circle_border(*cx, *cy, *radius + 3.0, highlight, 2.0);
+                    }
+                }
             }
             ZObject::Segment {
-                x1, y1, x2, y2, thickness, color, ..
+                x1, y1, x2, y2, thickness, color, bond_id, ..
             } => {
                 canvas.draw_line(*x1, *y1, *x2, *y2, *thickness, *color);
+
+                if let Some((sel, highlight)) = selection {
+                    if sel.is_bond_selected(bond_id.0, bond_id.1) {
+                        canvas.draw_line(*x1, *y1, *x2, *y2, 5.0, highlight);
+                    }
+                }
             }
             ZObject::ArrowHead {
                 points, color, filled, ..
@@ -121,29 +135,6 @@ pub fn draw_all(
     }
 }
 
-/// Draw selection overlays on top of rendered objects.
-pub fn draw_selection_overlays(
-    objects: &[ZObject],
-    canvas: &mut dyn Canvas,
-    selection: &crate::ui::selection::SelectionState,
-    highlight_color: super::color::Color,
-) {
-    for obj in objects {
-        match obj {
-            ZObject::Atom { cx, cy, radius, atom_index, .. } => {
-                if selection.is_atom_selected(*atom_index) {
-                    canvas.draw_circle_border(*cx, *cy, *radius + 3.0, highlight_color, 2.0);
-                }
-            }
-            ZObject::Segment { x1, y1, x2, y2, bond_id, .. } => {
-                if selection.is_bond_selected(bond_id.0, bond_id.1) {
-                    canvas.draw_line(*x1, *y1, *x2, *y2, 5.0, highlight_color);
-                }
-            }
-            _ => {}
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {

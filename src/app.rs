@@ -289,11 +289,9 @@ impl AppState {
             }
         }
 
-        molecule_renderer::draw_all(&zobjects, canvas, &self.config, self.view.scale);
-
-        // Selection overlays
-        molecule_renderer::draw_selection_overlays(
-            &zobjects, canvas, &self.selection, Color::new(255, 200, 0),
+        molecule_renderer::draw_all(
+            &zobjects, canvas, &self.config, self.view.scale,
+            Some((&self.selection, Color::new(255, 200, 0))),
         );
 
         // Labels on top
