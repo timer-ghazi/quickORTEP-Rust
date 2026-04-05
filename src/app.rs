@@ -80,6 +80,7 @@ impl AppState {
         let mut molecule = trajectory.get_frame_cloned(last_frame)?;
         bond_detection::analyze_bonds(&mut molecule, bond_detection::DEFAULT_TOLERANCE);
         nci::detect_hydrogen_bonds(&mut molecule);
+        nci::detect_sigma_hole_bonds(&mut molecule);
 
         let ortep = OrtepMolecule::from_molecule(&molecule);
         let config = RenderConfig::default();
@@ -239,6 +240,7 @@ impl AppState {
                     orientation::standard_orientation(&mut mol);
                     bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
                     nci::detect_hydrogen_bonds(&mut mol);
+            nci::detect_sigma_hole_bonds(&mut mol);
                     if !self.show_hydrogens {
                         strip_hydrogens(&mut mol);
                     }
@@ -252,6 +254,7 @@ impl AppState {
                     orientation::standard_orientation(&mut mol);
                     bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
                     nci::detect_hydrogen_bonds(&mut mol);
+            nci::detect_sigma_hole_bonds(&mut mol);
                     if !self.show_hydrogens {
                         strip_hydrogens(&mut mol);
                     }
@@ -560,6 +563,7 @@ impl AppState {
         if let Ok(mut mol) = trajectory.get_frame_cloned(frame) {
             bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
             nci::detect_hydrogen_bonds(&mut mol);
+            nci::detect_sigma_hole_bonds(&mut mol);
             if !self.show_hydrogens {
                 strip_hydrogens(&mut mol);
             }
@@ -580,6 +584,7 @@ impl AppState {
         if let Ok(mut mol) = self.trajectory.get_frame_cloned(clamped) {
             bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
             nci::detect_hydrogen_bonds(&mut mol);
+            nci::detect_sigma_hole_bonds(&mut mol);
             if !self.show_hydrogens {
                 strip_hydrogens(&mut mol);
             }
@@ -593,6 +598,7 @@ impl AppState {
         if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
             bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
             nci::detect_hydrogen_bonds(&mut mol);
+            nci::detect_sigma_hole_bonds(&mut mol);
             if !self.show_hydrogens {
                 strip_hydrogens(&mut mol);
             }

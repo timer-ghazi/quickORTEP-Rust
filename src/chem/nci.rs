@@ -106,6 +106,97 @@ pub fn detect_hydrogen_bonds(mol: &mut Molecule) {
     }
 }
 
+/// Sigma-hole bond detection (halogen bonds + chalcogen bonds).
+///
+/// Blueprint 4.3 Priority 1:
+/// - Halogen donors: Cl, Br, I (angle cutoff 120°)
+/// - Chalcogen donors: S, Se, Te (angle cutoff 130°)
+/// - Acceptors: N, O, F, S, Cl, Br, I
+/// - Distance < 0.9 * (vdW_radius_i + vdW_radius_j)
+/// - Not covalently bonded to each other
+pub fn detect_sigma_hole_bonds(mol: &mut Molecule) {
+    let n = mol.atoms.len();
+    if mol.bond_matrix.is_empty() || n == 0 {
+        return;
+    }
+
+    let halogen_donors = ["Cl", "Br", "I"];
+    let chalcogen_donors = ["S", "Se", "Te"];
+    let acceptors = ["N", "O", "F", "S", "Cl", "Br", "I"];
+
+    let mut sigma_bonds: Vec<(usize, usize)> = Vec::new();
+
+    for donor_idx in 0..n {
+        let sym = mol.atoms[donor_idx].symbol.as_str();
+
+        let (is_halogen, is_chalcogen) = (
+            halogen_donors.contains(&sym),
+            chalcogen_donors.contains(&sym),
+        );
+
+        if !is_halogen && !is_chalcogen {
+            continue;
+        }
+
+        let angle_cutoff = if is_halogen { 120.0 } else { 130.0 };
+
+        // Find the covalent neighbor of the donor (the atom it's bonded to)
+        let cov_neighbor = (0..n).find(|&j| {
+            j != donor_idx && mol.bond_matrix[donor_idx][j] >= 1.0
+        });
+
+        for acc_idx in 0..n {
+            if acc_idx == donor_idx {
+                continue;
+            }
+
+            // Acceptor check
+            if !acceptors.contains(&mol.atoms[acc_idx].symbol.as_str()) {
+                continue;
+            }
+
+            // Not covalently bonded
+            if mol.bond_matrix[donor_idx][acc_idx] >= 1.0 {
+                continue;
+            }
+
+            // Already has an NCI bond
+            if mol.bond_matrix[donor_idx][acc_idx] > 0.0 {
+                continue;
+            }
+
+            // Distance check: < 0.9 * (vdW_i + vdW_j)
+            let vdw_donor = super::elements::lookup(&mol.atoms[donor_idx].symbol)
+                .and_then(|e| e.vdw_radius)
+                .unwrap_or(2.0);
+            let vdw_acc = super::elements::lookup(&mol.atoms[acc_idx].symbol)
+                .and_then(|e| e.vdw_radius)
+                .unwrap_or(2.0);
+
+            let dist = mol.atoms[donor_idx].distance_to(&mol.atoms[acc_idx]);
+            if dist >= 0.9 * (vdw_donor + vdw_acc) {
+                continue;
+            }
+
+            // Angle check: Neighbor-Donor-Acceptor >= angle_cutoff
+            if let Some(neighbor) = cov_neighbor {
+                let a = Atom::new(&mol.atoms[neighbor].symbol, mol.atoms[neighbor].x, mol.atoms[neighbor].y, mol.atoms[neighbor].z);
+                let b = Atom::new(&mol.atoms[donor_idx].symbol, mol.atoms[donor_idx].x, mol.atoms[donor_idx].y, mol.atoms[donor_idx].z);
+                let c = Atom::new(&mol.atoms[acc_idx].symbol, mol.atoms[acc_idx].x, mol.atoms[acc_idx].y, mol.atoms[acc_idx].z);
+                let ang = geometry::angle(&a, &b, &c);
+                if ang >= angle_cutoff {
+                    sigma_bonds.push((donor_idx, acc_idx));
+                }
+            }
+        }
+    }
+
+    for (d, a) in sigma_bonds {
+        mol.bond_matrix[d][a] = 0.5;
+        mol.bond_matrix[a][d] = 0.5;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
