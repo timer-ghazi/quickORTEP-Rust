@@ -63,6 +63,12 @@ pub enum Command {
     PrevMode,
     AdjustVectorScale { delta: f64 },
 
+    // Animation
+    ToggleTrajectoryAnimation,
+    ToggleModeAnimation,
+    AnimationFaster,
+    AnimationSlower,
+
     Quit,
     Redraw,
 }

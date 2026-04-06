@@ -59,6 +59,10 @@ pub fn keysym_to_command(
     const XK_PERIOD: u32 = 0x2e;
     const XK_LESS: u32 = 0x3c;
     const XK_GREATER: u32 = 0x3e;
+    const XK_SPACE: u32 = 0x20;
+    const XK_V_UPPER: u32 = 0x56;
+    const XK_1: u32 = 0x31;
+    const XK_2: u32 = 0x32;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -rotation_deg }),
@@ -129,6 +133,11 @@ pub fn keysym_to_command(
         XK_LESS => Some(Command::AdjustVectorScale { delta: -0.2 }),
         XK_GREATER => Some(Command::AdjustVectorScale { delta: 0.2 }),
 
+        XK_SPACE => Some(Command::ToggleTrajectoryAnimation),
+        XK_V_UPPER => Some(Command::ToggleModeAnimation),
+        XK_1 => Some(Command::AnimationSlower),
+        XK_2 => Some(Command::AnimationFaster),
+
         _ => None,
     }
 }
@@ -175,6 +184,14 @@ mod tests {
     fn test_quit() {
         assert!(matches!(keysym_to_command(0x71, false, 5.0, 10.0, 1.05), Some(Command::Quit)));
         assert!(matches!(keysym_to_command(0xff1b, false, 5.0, 10.0, 1.05), Some(Command::Quit)));
+    }
+
+    #[test]
+    fn test_animation_keys() {
+        assert!(matches!(keysym_to_command(0x20, false, 5.0, 10.0, 1.05), Some(Command::ToggleTrajectoryAnimation)));
+        assert!(matches!(keysym_to_command(0x56, false, 5.0, 10.0, 1.05), Some(Command::ToggleModeAnimation)));
+        assert!(matches!(keysym_to_command(0x31, false, 5.0, 10.0, 1.05), Some(Command::AnimationSlower)));
+        assert!(matches!(keysym_to_command(0x32, false, 5.0, 10.0, 1.05), Some(Command::AnimationFaster)));
     }
 
     #[test]
