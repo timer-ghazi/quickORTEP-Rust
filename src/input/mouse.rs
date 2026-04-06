@@ -1,8 +1,10 @@
+use std::time::Instant;
+
 use crate::command::{Axis, Command};
 use crate::ui::selection::SelectMode;
 
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct MouseState {
     pub dragging: bool,
     pub press_x: i16,
@@ -12,6 +14,23 @@ pub struct MouseState {
     pub button: u8,
     pub shift: bool,
     pub moved: bool,
+    // Double-click tracking
+    last_click_time: Option<Instant>,
+    last_click_x: i16,
+    last_click_y: i16,
+}
+
+impl Default for MouseState {
+    fn default() -> Self {
+        Self {
+            dragging: false,
+            press_x: 0, press_y: 0,
+            last_x: 0, last_y: 0,
+            button: 0, shift: false, moved: false,
+            last_click_time: None,
+            last_click_x: 0, last_click_y: 0,
+        }
+    }
 }
 
 pub fn handle_button_press(
@@ -39,6 +58,27 @@ pub fn handle_button_release(state: &mut MouseState) -> Option<Command> {
     state.dragging = false;
 
     if was_dragging && state.button == 1 && !state.moved {
+        let now = Instant::now();
+        let is_double_click = if let Some(last_time) = state.last_click_time {
+            let elapsed = now.duration_since(last_time);
+            let dx = (state.press_x - state.last_click_x).abs();
+            let dy = (state.press_y - state.last_click_y).abs();
+            elapsed.as_millis() < 400 && dx < 5 && dy < 5
+        } else {
+            false
+        };
+
+        if is_double_click && state.shift {
+            // Shift+double-click: reset view
+            state.last_click_time = None;
+            return Some(Command::ResetView);
+        }
+
+        // Record this click for future double-click detection
+        state.last_click_time = Some(now);
+        state.last_click_x = state.press_x;
+        state.last_click_y = state.press_y;
+
         let mode = if state.shift { SelectMode::Toggle } else { SelectMode::Replace };
         return Some(Command::Select {
             x: state.press_x as f64,
@@ -156,5 +196,18 @@ mod tests {
     fn test_no_motion_without_drag() {
         let mut s = MouseState::default();
         assert!(handle_motion(&mut s, 100, 100, 0.5).is_none());
+    }
+
+    #[test]
+    fn test_shift_double_click_reset() {
+        let mut s = MouseState::default();
+        // First click
+        handle_button_press(&mut s, 100, 100, 1, true, 1.1);
+        let cmd1 = handle_button_release(&mut s);
+        assert!(matches!(cmd1, Some(Command::Select { .. })));
+        // Second click at same position, within double-click time
+        handle_button_press(&mut s, 100, 100, 1, true, 1.1);
+        let cmd2 = handle_button_release(&mut s);
+        assert!(matches!(cmd2, Some(Command::ResetView)));
     }
 }
