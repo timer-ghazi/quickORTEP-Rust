@@ -1,7 +1,8 @@
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::animation::{AnimationKind, AnimationState};
-use crate::app_message::AnimationControl;
+use crate::app_message::{AnimationControl, AppMessage};
 use crate::backend::x11::X11Backend;
 use crate::chem::bond_detection;
 use crate::chem::geometry;
@@ -1006,6 +1007,11 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
     let frame_duration = Duration::from_secs_f64(1.0 / target_fps as f64);
     let mut mouse_state = MouseState::default();
 
+    // Create the application message channel and spawn the animation timer.
+    let (sender, receiver) = mpsc::channel::<AppMessage>();
+    let animation_control = crate::app_message::spawn_animation_timer(sender.clone(), 30);
+    app.animation_control = Some(animation_control);
+
     app.render(&mut window);
 
     loop {
@@ -1054,6 +1060,21 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     app.needs_redraw = true;
                 }
                 _ => {}
+            }
+        }
+
+        // Drain the application message channel.
+        while let Ok(msg) = receiver.try_recv() {
+            match msg {
+                AppMessage::AnimationTick => {
+                    app.handle_animation_tick();
+                }
+                AppMessage::UserCommand(cmd) => {
+                    if matches!(cmd, Command::Quit) {
+                        return;
+                    }
+                    app.dispatch(cmd);
+                }
             }
         }
 
