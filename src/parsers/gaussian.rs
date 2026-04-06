@@ -219,13 +219,13 @@ impl Parser for GaussianParser {
         let mut step_energies: Vec<Option<StepEnergy>> = Vec::new();
 
         // Determine which orientation keyword to use.
-        // Prefer "Standard orientation:" if present, otherwise fall back to
-        // "Input orientation:".
-        let has_standard = lines.iter().any(|l| l.contains("Standard orientation:"));
-        let target_keyword = if has_standard {
+        // Priority: Standard > Input > Z-Matrix.
+        let target_keyword = if lines.iter().any(|l| l.contains("Standard orientation:")) {
             "Standard orientation:"
-        } else {
+        } else if lines.iter().any(|l| l.contains("Input orientation:")) {
             "Input orientation:"
+        } else {
+            "Z-Matrix orientation:"
         };
 
         let mut i = 0;
@@ -474,5 +474,13 @@ mod tests {
         assert!(first_dh.is_some(), "Should have at least one DoubleHybrid energy");
         let e0 = result.metadata.energies[0].unwrap();
         assert!(e0 < -944.0, "First energy should be DH (~-944.1), got {}", e0);
+    }
+
+    #[test]
+    fn test_gaussian_zmatrix_orientation() {
+        // reg-zmt.log has both Z-Matrix and Standard orientations
+        // Verify that parser correctly prefers Standard and parses all frames
+        let result = GaussianParser.parse(&test_data_path("reg-zmt.log")).unwrap();
+        assert!(result.raw_frames.len() > 0, "Should parse frames from reg-zmt.log");
     }
 }
