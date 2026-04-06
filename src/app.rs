@@ -682,13 +682,18 @@ impl AppState {
 
         // Labels on top
         if self.show_labels {
+            let zoom_ratio = self.view.scale / 100.0;
+            let off_x = self.config.label_offset_x * zoom_ratio;
+            let off_y = self.config.label_offset_y * zoom_ratio;
+            let fs = self.config.label_font_size;
+            let pad = self.config.label_padding;
             for obj in &zobjects {
-                if let ZObject::Atom { cx, cy, radius, label: Some(text), .. } = obj {
-                    let (tw, th) = canvas.get_text_dimensions(text, 12.0);
-                    let lx = cx - tw / 2.0;
-                    let ly = cy + radius + th + 2.0;
-                    canvas.draw_filled_rect(lx - 1.0, ly - th, tw + 2.0, th + 2.0, Color::new(0, 0, 0));
-                    canvas.draw_text(lx, ly, text, self.config.border_color, 12.0);
+                if let ZObject::Atom { cx, cy, label: Some(text), .. } = obj {
+                    let (tw, th) = canvas.get_text_dimensions(text, fs);
+                    let lx = cx + off_x;
+                    let ly = cy + off_y;
+                    canvas.draw_filled_rect(lx - pad, ly - th - pad, tw + 2.0 * pad, th + 2.0 * pad, self.config.label_bg_color);
+                    canvas.draw_text(lx, ly, text, self.config.hud_color, fs);
                 }
             }
         }

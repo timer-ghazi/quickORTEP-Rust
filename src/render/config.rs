@@ -110,6 +110,9 @@ pub struct RenderConfig {
     // Labels
     pub label_font_size: f64,
     pub label_padding: f64,
+    pub label_bg_color: Color,
+    pub label_offset_x: f64,
+    pub label_offset_y: f64,
 }
 
 impl RenderConfig {
@@ -158,6 +161,9 @@ impl RenderConfig {
             vector_thickness: 0.05, vector_arrowhead_length: 0.3,
             vector_arrowhead_width_ratio: 0.6,
             label_font_size: 12.0, label_padding: 2.0,
+            label_bg_color: Color::new(30, 30, 30),
+            label_offset_x: -8.0,
+            label_offset_y: -8.0,
         }
     }
 
