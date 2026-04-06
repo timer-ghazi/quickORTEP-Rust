@@ -76,5 +76,5 @@ fn main() {
         }
     };
 
-    app::run(app_state, window);
+    app::event_loop::run(app_state, window);
 }
