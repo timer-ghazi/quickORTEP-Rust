@@ -94,8 +94,6 @@ pub fn render(
 
     // Render displacement vectors as arrows
     if !molecule.vectors.is_empty() && molecule.vectors.len() == molecule.atoms.len() {
-        let arrow_length = config.vector_arrowhead_length * view.scale;
-        let arrow_width_ratio = config.vector_arrowhead_width_ratio;
         let shaft_thickness = (config.vector_thickness * view.scale).max(1.0);
         let vector_color = super::color::Color::new(255, 50, 50);
 
@@ -124,22 +122,29 @@ pub fn render(
                     color: vector_color, bond_id: (usize::MAX, usize::MAX),
                 });
 
-                let dir_x = sx2 - sx1;
-                let dir_y = sy2 - sy1;
-                let dir_len = (dir_x * dir_x + dir_y * dir_y).sqrt();
-                if dir_len > 1.0 {
-                    let ux = dir_x / dir_len;
-                    let uy = dir_y / dir_len;
-                    let px = -uy;
-                    let py = ux;
-                    let half_w = arrow_length * arrow_width_ratio * 0.5;
+                // 3D perpendicular via cross product for correct arrowheads
+                let dir_3d = end - start;
+                let dir_len_3d = dir_3d.norm();
+                if dir_len_3d > 1e-6 {
+                    let d = dir_3d / dir_len_3d;
+                    let perp_3d = if d.z.abs() < 0.9 {
+                        let p = Vector3::new(d.y, -d.x, 0.0);
+                        if p.norm() > 1e-6 { p.normalize() } else { Vector3::new(1.0, 0.0, 0.0) }
+                    } else {
+                        let p = Vector3::new(1.0, 0.0, if d.z.abs() > 1e-6 { -d.x / d.z } else { 0.0 });
+                        if p.norm() > 1e-6 { p.normalize() } else { Vector3::new(0.0, 1.0, 0.0) }
+                    };
+                    // Arrowhead base in 3D (offset back along direction)
+                    let base_3d = end - d * config.vector_arrowhead_length * molecule.vector_scale;
+                    let half_w_3d = config.vector_arrowhead_length * config.vector_arrowhead_width_ratio * 0.5 * molecule.vector_scale;
+                    let c1_3d = base_3d + perp_3d * half_w_3d;
+                    let c2_3d = base_3d - perp_3d * half_w_3d;
+
+                    let c1_s = (c1_3d.x * view.scale + view.offset_x, c1_3d.y * view.scale + view.offset_y);
+                    let c2_s = (c2_3d.x * view.scale + view.offset_x, c2_3d.y * view.scale + view.offset_y);
 
                     objects.push(ZObject::ArrowHead {
-                        points: [
-                            (sx2, sy2),
-                            (sx2 - ux * arrow_length + px * half_w, sy2 - uy * arrow_length + py * half_w),
-                            (sx2 - ux * arrow_length - px * half_w, sy2 - uy * arrow_length - py * half_w),
-                        ],
+                        points: [(sx2, sy2), c1_s, c2_s],
                         z: end.z, color: vector_color, filled: true,
                     });
                 }
