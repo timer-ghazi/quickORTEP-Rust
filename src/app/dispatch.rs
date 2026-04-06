@@ -20,18 +20,18 @@ impl AppState {
                 self.needs_redraw = true;
             }
             Command::FitToWindow => {
-                fit_view(&self.molecule, &mut self.view, self.config.window_width, self.config.window_height);
+                fit_view(&self.snapshot, &mut self.view, self.config.window_width, self.config.window_height);
                 self.needs_redraw = true;
             }
             Command::ResetView => {
                 self.view.reset(self.config.window_width, self.config.window_height);
-                fit_view(&self.molecule, &mut self.view, self.config.window_width, self.config.window_height);
+                fit_view(&self.snapshot, &mut self.view, self.config.window_width, self.config.window_height);
                 self.needs_redraw = true;
             }
             Command::ToggleHydrogens => {
                 self.show_hydrogens = !self.show_hydrogens;
                 self.selection.clear();
-                self.rebuild_molecule();
+                self.refresh_snapshot();
                 let msg = if self.show_hydrogens { "Hydrogens shown" } else { "Hydrogens hidden" };
                 self.messages.info(msg);
                 self.needs_redraw = true;
@@ -55,11 +55,11 @@ impl AppState {
             }
             Command::NextFrame => {
                 self.stop_trajectory_animation();
-                self.go_to_frame(self.current_frame.saturating_add(1));
+                self.go_to_frame(self.doc.current_frame.saturating_add(1));
             }
             Command::PrevFrame => {
                 self.stop_trajectory_animation();
-                self.go_to_frame(self.current_frame.saturating_sub(1));
+                self.go_to_frame(self.doc.current_frame.saturating_sub(1));
             }
             Command::FirstFrame => {
                 self.stop_trajectory_animation();
@@ -67,18 +67,18 @@ impl AppState {
             }
             Command::LastFrame => {
                 self.stop_trajectory_animation();
-                let last = self.trajectory.frame_count().saturating_sub(1);
+                let last = self.doc.trajectory.frame_count().saturating_sub(1);
                 self.go_to_frame(last);
             }
             Command::GoToMinEnergy => {
                 self.stop_trajectory_animation();
-                if let Some(idx) = self.trajectory.min_energy_frame() {
+                if let Some(idx) = self.doc.trajectory.min_energy_frame() {
                     self.go_to_frame(idx);
                 }
             }
             Command::GoToMaxEnergy => {
                 self.stop_trajectory_animation();
-                if let Some(idx) = self.trajectory.max_energy_frame() {
+                if let Some(idx) = self.doc.trajectory.max_energy_frame() {
                     self.go_to_frame(idx);
                 }
             }
@@ -187,33 +187,18 @@ impl AppState {
                 self.export_graph_data();
             }
             Command::StandardOrientation => {
-                if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
-                    orientation::standard_orientation(&mut mol);
-                    bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
-                    nci::detect_hydrogen_bonds(&mut mol);
-            nci::detect_sigma_hole_bonds(&mut mol);
-                    if !self.show_hydrogens {
-                        strip_hydrogens(&mut mol);
-                    }
-                    self.molecule = OrtepMolecule::from_molecule(&mol);
-                    self.messages.info("Standard orientation applied");
-                    self.needs_redraw = true;
-                }
+                self.doc.apply_standard_orientation(crate::document::EditScope::CurrentFrame);
+                self.refresh_snapshot();
+                fit_view(&self.snapshot, &mut self.view, self.config.window_width, self.config.window_height);
+                self.messages.info("Standard orientation applied");
+                self.needs_redraw = true;
             }
             Command::StandardOrientationAllFrames => {
-                if let Ok(mut mol) = self.trajectory.get_frame_cloned(self.current_frame) {
-                    orientation::standard_orientation(&mut mol);
-                    bond_detection::analyze_bonds(&mut mol, bond_detection::DEFAULT_TOLERANCE);
-                    nci::detect_hydrogen_bonds(&mut mol);
-            nci::detect_sigma_hole_bonds(&mut mol);
-                    if !self.show_hydrogens {
-                        strip_hydrogens(&mut mol);
-                    }
-                    self.molecule = OrtepMolecule::from_molecule(&mol);
-                    fit_view(&self.molecule, &mut self.view, self.config.window_width, self.config.window_height);
-                    self.messages.info("Standard orientation (all frames) applied");
-                    self.needs_redraw = true;
-                }
+                self.doc.apply_standard_orientation(crate::document::EditScope::AllFrames);
+                self.refresh_snapshot();
+                fit_view(&self.snapshot, &mut self.view, self.config.window_width, self.config.window_height);
+                self.messages.info("Standard orientation (all frames) applied");
+                self.needs_redraw = true;
             }
             Command::CycleBondType => {
                 self.cycle_selected_bond_type();
@@ -222,14 +207,15 @@ impl AppState {
                 self.toggle_bond();
             }
             Command::ToggleBondPropagation => {
-                self.bond_edits.toggle_propagation();
-                let msg = if self.bond_edits.propagate { "Bond propagation: ON" } else { "Bond propagation: OFF" };
+                self.doc.bond_edits.toggle_propagation();
+                let msg = if self.doc.bond_edits.propagate { "Bond propagation: ON" } else { "Bond propagation: OFF" };
                 self.messages.info(msg);
                 self.needs_redraw = true;
             }
             Command::ClearBondEdits => {
-                self.bond_edits.clear();
-                self.rebuild_molecule();
+                self.doc.bond_edits.clear();
+                let _ = self.doc.rebuild_current();
+                self.refresh_snapshot();
                 self.messages.info("Bond edits cleared");
                 self.needs_redraw = true;
             }
@@ -287,7 +273,7 @@ impl AppState {
                     }
                     self.messages.info("Trajectory animation stopped");
                 } else {
-                    if self.trajectory.frame_count() <= 1 {
+                    if self.doc.trajectory.frame_count() <= 1 {
                         self.messages.info("Need multiple frames for animation");
                         return;
                     }
@@ -305,7 +291,7 @@ impl AppState {
             Command::ToggleModeAnimation => {
                 if self.animation.active && self.animation.kind == AnimationKind::NormalMode {
                     if let Some(ref eq_pos) = self.animation.equilibrium_positions {
-                        for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                        for (i, atom) in self.snapshot.atoms.iter_mut().enumerate() {
                             if let Some(&(x, y, z)) = eq_pos.get(i) {
                                 atom.x = x;
                                 atom.y = y;
@@ -329,7 +315,7 @@ impl AppState {
                     }
                     self.animation.stop();
                     self.animation.equilibrium_positions = Some(
-                        self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+                        self.snapshot.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
                     );
                     self.animation.active = true;
                     self.animation.kind = AnimationKind::NormalMode;

@@ -12,11 +12,7 @@ pub(super) use std::time::{Duration, Instant};
 pub(super) use crate::animation::{AnimationKind, AnimationState};
 pub(super) use crate::app_message::{AnimationControl, AppMessage};
 pub(super) use crate::backend::x11::X11Backend;
-pub(super) use crate::chem::bond_detection;
 pub(super) use crate::chem::geometry;
-pub(super) use crate::chem::molecule::Molecule;
-pub(super) use crate::chem::nci;
-pub(super) use crate::chem::orientation;
 pub(super) use crate::chem::trajectory::Trajectory;
 pub(super) use crate::command::{Axis, Command};
 pub(super) use crate::input::keyboard;
@@ -32,7 +28,7 @@ pub(super) use crate::render::zobjects::ZObject;
 pub(super) use crate::render::effects::Effects3DMode;
 pub(super) use crate::render::fog::{self, FogState};
 pub(super) use crate::chem::normal_modes::FrequencyData;
-pub(super) use crate::ui::bond_edit::{BondEdit, BondEditTracker};
+pub(super) use crate::ui::bond_edit::BondEdit;
 pub(super) use crate::ui::graph::{self, GraphMode, GraphState};
 pub(super) use crate::ui::hud;
 pub(super) use crate::ui::message::MessagePanel;
@@ -58,9 +54,8 @@ impl Default for ModeViewerState {
 
 #[allow(dead_code)]
 pub struct AppState {
-    pub trajectory: Trajectory,
-    pub current_frame: usize,
-    pub molecule: OrtepMolecule,
+    pub doc: crate::document::Document,
+    pub snapshot: OrtepMolecule,
     pub view: ViewState,
     pub config: RenderConfig,
     pub show_hydrogens: bool,
@@ -74,7 +69,6 @@ pub struct AppState {
     pub show_grid: bool,
     pub show_axes: bool,
     pub mode_viewer: ModeViewerState,
-    pub bond_edits: BondEditTracker,
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
@@ -84,21 +78,18 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(
-        mut trajectory: Trajectory,
+        trajectory: Trajectory,
         file_path: &str,
         config: RenderConfig,
     ) -> Result<Self, String> {
         let frame_count = trajectory.frame_count();
         let last_frame = if frame_count > 0 { frame_count - 1 } else { 0 };
 
-        let mut molecule = trajectory.get_frame_cloned(last_frame)?;
-        bond_detection::analyze_bonds(&mut molecule, bond_detection::DEFAULT_TOLERANCE);
-        nci::detect_hydrogen_bonds(&mut molecule);
-        nci::detect_sigma_hole_bonds(&mut molecule);
+        let doc = crate::document::Document::new(trajectory, last_frame)?;
+        let snapshot = doc.snapshot(true);
 
-        let ortep = OrtepMolecule::from_molecule(&molecule);
         let mut view = ViewState::new(config.window_width, config.window_height);
-        fit_view(&ortep, &mut view, config.window_width, config.window_height);
+        fit_view(&snapshot, &mut view, config.window_width, config.window_height);
 
         let mut messages = MessagePanel::new_with_max(config.messages_max);
         messages.info(&format!(
@@ -107,8 +98,8 @@ impl AppState {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or(file_path),
-            molecule.atom_count(),
-            frame_count,
+            snapshot.atoms.len(),
+            doc.frame_count(),
         ));
 
         let fog_density = config.fog_density;
@@ -117,10 +108,10 @@ impl AppState {
             anim.speed = config.animation_default_speed;
             anim
         };
+
         Ok(Self {
-            trajectory,
-            current_frame: last_frame,
-            molecule: ortep,
+            doc,
+            snapshot,
             view,
             config,
             show_hydrogens: true,
@@ -137,13 +128,16 @@ impl AppState {
             show_grid: true,
             show_axes: false,
             mode_viewer: ModeViewerState::default(),
-            bond_edits: BondEditTracker::new(),
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
             animation,
             animation_control: None,
         })
+    }
+
+    pub(crate) fn refresh_snapshot(&mut self) {
+        self.snapshot = self.doc.snapshot(self.show_hydrogens);
     }
 }
 
@@ -170,21 +164,3 @@ pub(super) fn fit_view(molecule: &OrtepMolecule, view: &mut ViewState, width: u3
     view.offset_y = height as f64 / 2.0 - cy * view.scale;
 }
 
-pub(super) fn strip_hydrogens(mol: &mut Molecule) {
-    let keep: Vec<usize> = mol.atoms.iter().enumerate()
-        .filter(|(_, a)| a.symbol != "H")
-        .map(|(i, _)| i)
-        .collect();
-    let new_atoms: Vec<_> = keep.iter().map(|&i| mol.atoms[i].clone()).collect();
-    let n = new_atoms.len();
-    let mut new_bond_matrix = vec![vec![0.0; n]; n];
-    for (new_i, &old_i) in keep.iter().enumerate() {
-        for (new_j, &old_j) in keep.iter().enumerate() {
-            if old_i < mol.bond_matrix.len() && old_j < mol.bond_matrix[old_i].len() {
-                new_bond_matrix[new_i][new_j] = mol.bond_matrix[old_i][old_j];
-            }
-        }
-    }
-    mol.atoms = new_atoms;
-    mol.bond_matrix = new_bond_matrix;
-}

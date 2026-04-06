@@ -17,6 +17,8 @@ mod ui;
 mod animation;
 #[allow(dead_code)]
 mod app_message;
+#[allow(dead_code)]
+mod document;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

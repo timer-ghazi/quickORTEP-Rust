@@ -13,7 +13,7 @@ impl AppState {
     pub(super) fn reset_mode_animation_for_new_mode(&mut self) {
         if self.animation.active && self.animation.kind == AnimationKind::NormalMode {
             if let Some(ref eq_pos) = self.animation.equilibrium_positions {
-                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                for (i, atom) in self.snapshot.atoms.iter_mut().enumerate() {
                     if let Some(&(x, y, z)) = eq_pos.get(i) {
                         atom.x = x;
                         atom.y = y;
@@ -22,7 +22,7 @@ impl AppState {
                 }
             }
             self.animation.equilibrium_positions = Some(
-                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+                self.snapshot.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
             );
             self.animation.phase = 0.0;
         }
@@ -36,8 +36,8 @@ impl AppState {
                 self.selection.apply_hit(result.clone(), mode);
                 match result {
                     HitResult::Atom(idx) => {
-                        if idx < self.molecule.atoms.len() {
-                            let atom = &self.molecule.atoms[idx];
+                        if idx < self.snapshot.atoms.len() {
+                            let atom = &self.snapshot.atoms[idx];
                             self.messages.info(&format!(
                                 "Selected {}{} ({:.3}, {:.3}, {:.3})",
                                 atom.symbol, atom.index, atom.x, atom.y, atom.z,
@@ -45,11 +45,11 @@ impl AppState {
                         }
                     }
                     HitResult::Bond(a1, a2) => {
-                        if a1 < self.molecule.atoms.len() && a2 < self.molecule.atoms.len() {
-                            let sym1 = &self.molecule.atoms[a1].symbol;
-                            let idx1 = self.molecule.atoms[a1].index;
-                            let sym2 = &self.molecule.atoms[a2].symbol;
-                            let idx2 = self.molecule.atoms[a2].index;
+                        if a1 < self.snapshot.atoms.len() && a2 < self.snapshot.atoms.len() {
+                            let sym1 = &self.snapshot.atoms[a1].symbol;
+                            let idx1 = self.snapshot.atoms[a1].index;
+                            let sym2 = &self.snapshot.atoms[a2].symbol;
+                            let idx2 = self.snapshot.atoms[a2].index;
                             self.messages.info(&format!("Selected bond {}{}-{}{}", sym1, idx1, sym2, idx2));
                         }
                     }
@@ -66,7 +66,7 @@ impl AppState {
 
     pub(super) fn show_measurements(&mut self) {
         let atoms = &self.selection.selected_atoms;
-        let mol = &self.molecule;
+        let mol = &self.snapshot;
 
         match atoms.len() {
             2 => {
@@ -121,7 +121,7 @@ impl AppState {
 
     /// Get the element symbol for an atom index, or "?" if out of range.
     pub(super) fn atom_symbol(&self, idx: usize) -> &str {
-        self.molecule
+        self.snapshot
             .atoms
             .get(idx)
             .map(|a| a.symbol.as_str())
@@ -129,11 +129,11 @@ impl AppState {
     }
 
     pub(super) fn find_freq_data_frame(&self) -> Option<&FrequencyData> {
-        let freq_map = &self.trajectory.metadata.freq_data;
+        let freq_map = &self.doc.trajectory.metadata.freq_data;
         if freq_map.is_empty() {
             return None;
         }
-        if let Some(fd) = freq_map.get(&self.current_frame) {
+        if let Some(fd) = freq_map.get(&self.doc.current_frame) {
             return Some(fd);
         }
         freq_map.values().next()
@@ -141,8 +141,8 @@ impl AppState {
 
     pub(super) fn update_vectors(&mut self) {
         if !self.mode_viewer.visible {
-            self.molecule.vectors.clear();
-            self.molecule.vector_scale = 1.0;
+            self.snapshot.vectors.clear();
+            self.snapshot.vector_scale = 1.0;
             return;
         }
         // Extract mode data while borrowing freq, then apply mutations after.
@@ -162,8 +162,8 @@ impl AppState {
             }
         });
         if let Some((displacements, msg)) = mode_info {
-            self.molecule.vectors = displacements;
-            self.molecule.vector_scale = self.mode_viewer.scale;
+            self.snapshot.vectors = displacements;
+            self.snapshot.vector_scale = self.mode_viewer.scale;
             self.messages.info(&msg);
         } else if self.find_freq_data_frame().is_none() {
             self.messages.info("No frequency data available");
@@ -181,9 +181,9 @@ impl AppState {
                 let amplitude = self.animation.advance_phase();
                 let mode_amp = self.config.animation_mode_amplitude;
                 if let Some(ref eq_pos) = self.animation.equilibrium_positions {
-                    let displacements = &self.molecule.vectors;
-                    let scale = self.molecule.vector_scale;
-                    for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                    let displacements = &self.snapshot.vectors;
+                    let scale = self.snapshot.vector_scale;
+                    for (i, atom) in self.snapshot.atoms.iter_mut().enumerate() {
                         if let (Some(&(ex, ey, ez)), Some(&(dx, dy, dz))) =
                             (eq_pos.get(i), displacements.get(i))
                         {
@@ -198,8 +198,8 @@ impl AppState {
             AnimationKind::Trajectory => {
                 if self.animation.advance_trajectory_tick() {
                     let next = self.animation.next_trajectory_frame(
-                        self.current_frame,
-                        self.trajectory.frame_count(),
+                        self.doc.current_frame,
+                        self.doc.trajectory.frame_count(),
                     );
                     self.go_to_frame(next);
                 }

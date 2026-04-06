@@ -2,14 +2,14 @@ use super::*;
 
 impl AppState {
     pub(super) fn export_svg(&mut self) {
-        let filename = format!("quickORTEP_export_frame_{:03}.svg", self.current_frame + 1);
+        let filename = format!("quickORTEP_export_frame_{:03}.svg", self.doc.current_frame + 1);
 
         let mut svg = SvgCanvas::new(self.config.window_width, self.config.window_height);
         let print_config = RenderConfig::print();
 
         svg.clear(print_config.background);
 
-        let zobjects = molecule_renderer::render(&self.molecule, &self.view, &print_config);
+        let zobjects = molecule_renderer::render(&self.snapshot, &self.view, &print_config);
 
         molecule_renderer::draw_all(
             &zobjects, &mut svg, &print_config, self.view.scale,
@@ -25,13 +25,13 @@ impl AppState {
     }
 
     pub(super) fn export_xyz(&mut self) {
-        let filename = format!("quickORTEP_frame_{:03}.xyz", self.current_frame + 1);
+        let filename = format!("quickORTEP_frame_{:03}.xyz", self.doc.current_frame + 1);
 
         let mut content = String::new();
-        let atoms = &self.molecule.atoms;
+        let atoms = &self.snapshot.atoms;
 
         content.push_str(&format!("{}\n", atoms.len()));
-        content.push_str(&format!("Exported from quickORTEP frame {}\n", self.current_frame + 1));
+        content.push_str(&format!("Exported from quickORTEP frame {}\n", self.doc.current_frame + 1));
 
         for atom in atoms {
             content.push_str(&format!(
@@ -48,7 +48,7 @@ impl AppState {
     }
 
     pub(super) fn export_graph_data(&mut self) {
-        let energies = self.trajectory.energy_trajectory(
+        let energies = self.doc.trajectory.energy_trajectory(
             crate::chem::trajectory::EnergyUnit::KcalPerMol,
         );
         if energies.iter().all(|e| e.is_none()) {
@@ -77,7 +77,7 @@ impl AppState {
         match self.graph.mode {
             GraphMode::Off => None,
             GraphMode::Energy => {
-                let energies = self.trajectory.energy_trajectory(
+                let energies = self.doc.trajectory.energy_trajectory(
                     crate::chem::trajectory::EnergyUnit::KcalPerMol,
                 );
                 if energies.iter().any(|e| e.is_some()) {
@@ -88,7 +88,7 @@ impl AppState {
             }
             GraphMode::BondLength => {
                 if let Some((a1, a2)) = self.bond_length_atoms() {
-                    let data = self.trajectory.bond_length_trajectory(a1, a2);
+                    let data = self.doc.trajectory.bond_length_trajectory(a1, a2);
                     let title = format!(
                         "{}{}-{}{}",
                         self.atom_symbol(a1), a1 + 1,
@@ -107,7 +107,7 @@ impl AppState {
                         self.selection.selected_atoms[1],
                         self.selection.selected_atoms[2],
                     );
-                    let data = self.trajectory.angle_trajectory(a, b, c);
+                    let data = self.doc.trajectory.angle_trajectory(a, b, c);
                     let title = format!(
                         "{}{}-{}{}-{}{}",
                         self.atom_symbol(a), a + 1,
@@ -128,7 +128,7 @@ impl AppState {
                         self.selection.selected_atoms[2],
                         self.selection.selected_atoms[3],
                     );
-                    let data = self.trajectory.dihedral_trajectory(a, b, c, d);
+                    let data = self.doc.trajectory.dihedral_trajectory(a, b, c, d);
                     let title = format!(
                         "{}{}-{}{}-{}{}-{}{}",
                         self.atom_symbol(a), a + 1,

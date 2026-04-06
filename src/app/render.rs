@@ -9,12 +9,12 @@ impl AppState {
             grid::draw_grid(canvas, &self.view, &self.config);
         }
 
-        let mut zobjects = molecule_renderer::render(&self.molecule, &self.view, &self.config);
+        let mut zobjects = molecule_renderer::render(&self.snapshot, &self.view, &self.config);
 
         if self.show_labels {
             for obj in &mut zobjects {
                 if let ZObject::Atom { atom_index, label, .. } = obj {
-                    let atom = &self.molecule.atoms[*atom_index];
+                    let atom = &self.snapshot.atoms[*atom_index];
                     *label = Some(format!("{}{}", atom.symbol, atom.index));
                 }
             }
@@ -51,18 +51,18 @@ impl AppState {
 
         // HUD
         let relative_energy_kcal = {
-            let energies = self.trajectory.energy_trajectory(
+            let energies = self.doc.trajectory.energy_trajectory(
                 crate::chem::trajectory::EnergyUnit::KcalPerMol,
             );
-            energies.get(self.current_frame).copied().flatten()
+            energies.get(self.doc.current_frame).copied().flatten()
         };
         let hud_info = hud::HudInfo {
-            frame: self.current_frame,
-            total_frames: self.trajectory.frame_count(),
-            atom_count: self.molecule.atoms.len(),
-            bond_count: self.molecule.bonds.len(),
+            frame: self.doc.current_frame,
+            total_frames: self.doc.trajectory.frame_count(),
+            atom_count: self.snapshot.atoms.len(),
+            bond_count: self.snapshot.bonds.len(),
             scale: self.view.scale,
-            energy: self.trajectory.energy(self.current_frame),
+            energy: self.doc.trajectory.energy(self.doc.current_frame),
             relative_energy_kcal,
             show_hydrogens: self.show_hydrogens,
             show_axes: self.show_axes,
@@ -87,12 +87,12 @@ impl AppState {
         self.messages.draw(canvas, &self.config);
 
         // Graph
-        if self.trajectory.frame_count() > 1 {
+        if self.doc.trajectory.frame_count() > 1 {
             let graph_data = self.build_graph_data();
             if let Some((data, title, x_label, y_label)) = graph_data {
                 let viewer = graph::GraphViewer {
                     data: &data,
-                    current_frame: self.current_frame,
+                    current_frame: self.doc.current_frame,
                     title: &title,
                     x_axis_label: &x_label,
                     y_axis_label: &y_label,
