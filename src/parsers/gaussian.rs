@@ -1,5 +1,5 @@
 use std::path::Path;
-use super::{ParseResult, Parser, TrajectoryMetadata};
+use super::{EnergyType, ParseResult, Parser, TrajectoryMetadata};
 use crate::chem::normal_modes::{FrequencyData, NormalMode};
 
 /// Parser for Gaussian .log/.out output files.
@@ -244,6 +244,7 @@ impl Parser for GaussianParser {
             };
 
             metadata.energies.push(energy);
+            metadata.energy_types.push(energy.map(|_| EnergyType::Scf));
             metadata.comments.push(comment.clone());
 
             let mut frame_lines = Vec::with_capacity(atom_count + 2);
@@ -262,7 +263,10 @@ impl Parser for GaussianParser {
                 .and_then(|l| l.trim().parse::<usize>().ok())
                 .unwrap_or(0)
         } else { 0 };
-        metadata.freq_data = parse_frequencies(&lines, n_atoms);
+        if let Some(fd) = parse_frequencies(&lines, n_atoms) {
+            let last_frame = raw_frames.len().saturating_sub(1);
+            metadata.freq_data.insert(last_frame, fd);
+        }
 
         Ok(ParseResult {
             raw_frames,
@@ -338,8 +342,8 @@ mod tests {
     #[test]
     fn test_gaussian_frequencies() {
         let result = GaussianParser.parse(&test_data_path("freq.log")).unwrap();
-        assert!(result.metadata.freq_data.is_some());
-        let freq = result.metadata.freq_data.as_ref().unwrap();
+        assert!(!result.metadata.freq_data.is_empty());
+        let freq = result.metadata.freq_data.values().next().expect("Should have freq data");
         assert_eq!(freq.mode_count(), 15);
         assert!(freq.modes[0].is_imaginary());
         assert!((freq.modes[0].frequency - (-234.0924)).abs() < 0.01);

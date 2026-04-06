@@ -20,6 +20,7 @@ use crate::render::projection::ViewState;
 use crate::render::zobjects::ZObject;
 use crate::render::effects::Effects3DMode;
 use crate::render::fog::{self, FogState};
+use crate::chem::normal_modes::FrequencyData;
 use crate::ui::bond_edit::{BondEdit, BondEditTracker};
 use crate::ui::graph::{self, GraphMode, GraphState};
 use crate::ui::hud;
@@ -299,7 +300,7 @@ impl AppState {
                 self.needs_redraw = true;
             }
             Command::NextMode => {
-                if let Some(ref freq) = self.trajectory.metadata.freq_data {
+                if let Some(freq) = self.find_freq_data_frame() {
                     if freq.mode_count() > 0 {
                         self.mode_viewer.current_mode = (self.mode_viewer.current_mode + 1) % freq.mode_count();
                         self.update_vectors();
@@ -308,7 +309,7 @@ impl AppState {
                 }
             }
             Command::PrevMode => {
-                if let Some(ref freq) = self.trajectory.metadata.freq_data {
+                if let Some(freq) = self.find_freq_data_frame() {
                     if freq.mode_count() > 0 {
                         self.mode_viewer.current_mode = if self.mode_viewer.current_mode == 0 {
                             freq.mode_count() - 1
@@ -606,25 +607,44 @@ impl AppState {
         }
     }
 
+    fn find_freq_data_frame(&self) -> Option<&FrequencyData> {
+        let freq_map = &self.trajectory.metadata.freq_data;
+        if freq_map.is_empty() {
+            return None;
+        }
+        if let Some(fd) = freq_map.get(&self.current_frame) {
+            return Some(fd);
+        }
+        freq_map.values().next()
+    }
+
     fn update_vectors(&mut self) {
         if !self.mode_viewer.visible {
             self.molecule.vectors.clear();
             self.molecule.vector_scale = 1.0;
             return;
         }
-        if let Some(ref freq) = self.trajectory.metadata.freq_data {
+        // Extract mode data while borrowing freq, then apply mutations after.
+        let mode_info = self.find_freq_data_frame().and_then(|freq| {
             let idx = self.mode_viewer.current_mode;
             if idx < freq.modes.len() {
                 let mode = &freq.modes[idx];
-                self.molecule.vectors = mode.displacements.clone();
-                self.molecule.vector_scale = self.mode_viewer.scale;
+                let displacements = mode.displacements.clone();
                 let imag = if mode.is_imaginary() { " (imaginary)" } else { "" };
-                self.messages.info(&format!(
+                let msg = format!(
                     "Mode {}/{}: {:.1} cm-1{} | IR: {:.1} KM/mol",
                     idx + 1, freq.mode_count(), mode.frequency, imag, mode.ir_intensity,
-                ));
+                );
+                Some((displacements, msg))
+            } else {
+                None
             }
-        } else {
+        });
+        if let Some((displacements, msg)) = mode_info {
+            self.molecule.vectors = displacements;
+            self.molecule.vector_scale = self.mode_viewer.scale;
+            self.messages.info(&msg);
+        } else if self.find_freq_data_frame().is_none() {
             self.messages.info("No frequency data available");
             self.mode_viewer.visible = false;
         }
@@ -691,7 +711,7 @@ impl AppState {
             mode_visible: self.mode_viewer.visible,
             mode_index: self.mode_viewer.current_mode,
             mode_scale: self.mode_viewer.scale,
-            freq_data: self.trajectory.metadata.freq_data.as_ref(),
+            freq_data: self.find_freq_data_frame(),
             message_count: self.messages.len(),
         };
         hud::draw_hud(canvas, &hud_info, &self.config);

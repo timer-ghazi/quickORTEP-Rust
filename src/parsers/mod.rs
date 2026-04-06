@@ -5,19 +5,36 @@ pub mod xyz;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// Energy type classification for priority-based selection.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EnergyType {
+    Scf,
+    Mp2,
+    DoubleHybrid,
+    External,
+}
+
+impl EnergyType {
+    /// Numeric priority (higher = takes precedence).
+    pub fn priority(&self) -> u8 {
+        match self {
+            EnergyType::Scf => 0,
+            EnergyType::Mp2 => 1,
+            EnergyType::DoubleHybrid => 2,
+            EnergyType::External => 3,
+        }
+    }
+}
+
 /// Metadata extracted during parsing.
 #[derive(Debug, Clone)]
 pub struct TrajectoryMetadata {
-    /// File format identifier (e.g., "xyz", "gaussian", "orca").
     pub format: String,
-    /// Energy per frame (index matches raw_frames index). None if not available.
     pub energies: Vec<Option<f64>>,
-    /// Comment line per frame.
+    pub energy_types: Vec<Option<EnergyType>>,
     pub comments: Vec<String>,
-    /// Additional per-trajectory metadata.
     pub extra: HashMap<String, String>,
-    /// Frequency/normal-mode data, if present.
-    pub freq_data: Option<crate::chem::normal_modes::FrequencyData>,
+    pub freq_data: HashMap<usize, crate::chem::normal_modes::FrequencyData>,
 }
 
 impl TrajectoryMetadata {
@@ -25,9 +42,10 @@ impl TrajectoryMetadata {
         Self {
             format: format.to_string(),
             energies: Vec::new(),
+            energy_types: Vec::new(),
             comments: Vec::new(),
             extra: HashMap::new(),
-            freq_data: None,
+            freq_data: HashMap::new(),
         }
     }
 }

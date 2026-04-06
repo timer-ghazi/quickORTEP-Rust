@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use super::{ParseResult, Parser, TrajectoryMetadata};
+use super::{EnergyType, ParseResult, Parser, TrajectoryMetadata};
 
 /// Parser for ORCA .out output files.
 pub struct OrcaParser;
@@ -118,6 +118,7 @@ impl Parser for OrcaParser {
             };
 
             metadata.energies.push(energy);
+            metadata.energy_types.push(energy.map(|_| EnergyType::Scf));
             metadata.comments.push(comment.clone());
 
             let mut frame_lines = Vec::with_capacity(atom_count + 2);

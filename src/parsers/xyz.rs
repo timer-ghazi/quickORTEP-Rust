@@ -106,6 +106,7 @@ impl Parser for XyzParser {
             // Extract energy from comment
             let energy = parse_energy(&comment);
             metadata.energies.push(energy);
+            metadata.energy_types.push(None);
             metadata.comments.push(comment.clone());
 
             // Lines 3..3+atom_count: atom data
