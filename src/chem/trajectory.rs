@@ -59,7 +59,8 @@ impl Trajectory {
         }
 
         if !self.cache.contains_key(&index) {
-            let mol = parse_xyz_frame(&self.raw_frames[index], index, &self.file_path)?;
+            let coord_unit = self.metadata.extra.get("coord").map(|s| s.as_str());
+            let mol = parse_xyz_frame(&self.raw_frames[index], index, &self.file_path, coord_unit)?;
             self.cache.insert(index, mol);
         }
 
@@ -129,17 +130,35 @@ impl Trajectory {
     }
 }
 
+/// Return the scale factor to convert from the given unit to Angstroms.
+fn coordinate_scale_factor(unit: &str) -> f64 {
+    match unit.to_lowercase().as_str() {
+        "bohr" | "au" => 0.529177249,
+        "pm" | "picometer" | "picometers" => 0.01,
+        "nm" | "nanometer" | "nanometers" => 10.0,
+        "ang" | "angstrom" | "angstroms" => 1.0,
+        _ => 1.0,
+    }
+}
+
 /// Parse a single raw XYZ frame text into a Molecule.
 ///
 /// Expected format:
 ///   line 0: atom_count
 ///   line 1: comment
 ///   lines 2..2+count: "Symbol  x  y  z"
-fn parse_xyz_frame(raw: &str, frame_index: usize, file_path: &str) -> Result<Molecule, String> {
+fn parse_xyz_frame(
+    raw: &str,
+    frame_index: usize,
+    file_path: &str,
+    coord_unit: Option<&str>,
+) -> Result<Molecule, String> {
     let lines: Vec<&str> = raw.lines().collect();
     if lines.len() < 2 {
         return Err(format!("Frame {} has too few lines", frame_index));
     }
+
+    let scale = coord_unit.map(|u| coordinate_scale_factor(u)).unwrap_or(1.0);
 
     let atom_count: usize = lines[0]
         .trim()
@@ -179,7 +198,7 @@ fn parse_xyz_frame(raw: &str, frame_index: usize, file_path: &str) -> Result<Mol
             .parse()
             .map_err(|_| format!("Invalid z in frame {}: '{}'", frame_index, tokens[3]))?;
 
-        atoms.push(Atom::new(&symbol, x, y, z));
+        atoms.push(Atom::new(&symbol, x * scale, y * scale, z * scale));
     }
 
     let file_name = std::path::Path::new(file_path)
@@ -321,5 +340,31 @@ mod tests {
         traj.clear_cache();
         let mol = traj.get_frame(0).unwrap();
         assert_eq!(mol.atom_count(), 3);
+    }
+
+    #[test]
+    fn test_bohr_coordinate_conversion() {
+        let mut traj = load_test_trajectory("water_bohr.xyz");
+        let mol = traj.get_frame(0).unwrap();
+        assert_eq!(mol.atom_count(), 3);
+
+        // After Bohr->Angstrom conversion, coordinates should match water.xyz
+        assert!((mol.atoms[0].x - 0.0).abs() < 0.01, "O x: {}", mol.atoms[0].x);
+        assert!((mol.atoms[0].y - 0.0).abs() < 0.01, "O y: {}", mol.atoms[0].y);
+        assert!((mol.atoms[0].z - 0.1173).abs() < 0.01,
+            "O z should be ~0.1173 Angstrom, got {}", mol.atoms[0].z);
+
+        assert!((mol.atoms[1].y - 0.7572).abs() < 0.01,
+            "H y should be ~0.7572 Angstrom, got {}", mol.atoms[1].y);
+        assert!((mol.atoms[1].z - (-0.4692)).abs() < 0.01,
+            "H z should be ~-0.4692 Angstrom, got {}", mol.atoms[1].z);
+    }
+
+    #[test]
+    fn test_angstrom_coordinates_unchanged() {
+        let mut traj = load_test_trajectory("water.xyz");
+        let mol = traj.get_frame(0).unwrap();
+        assert!((mol.atoms[0].z - 0.1173).abs() < 1e-4,
+            "Angstrom coords should be unchanged: {}", mol.atoms[0].z);
     }
 }
