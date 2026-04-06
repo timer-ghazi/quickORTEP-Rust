@@ -1,5 +1,8 @@
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::animation::{AnimationKind, AnimationState};
+use crate::app_message::{AnimationControl, AppMessage};
 use crate::backend::x11::X11Backend;
 use crate::chem::bond_detection;
 use crate::chem::geometry;
@@ -67,6 +70,8 @@ pub struct AppState {
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
+    pub animation: AnimationState,
+    pub animation_control: Option<AnimationControl>,
 }
 
 impl AppState {
@@ -99,6 +104,11 @@ impl AppState {
         ));
 
         let fog_density = config.fog_density;
+        let animation = {
+            let mut anim = AnimationState::default();
+            anim.speed = config.animation_default_speed;
+            anim
+        };
         Ok(Self {
             trajectory,
             current_frame: last_frame,
@@ -120,7 +130,36 @@ impl AppState {
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
+            animation,
+            animation_control: None,
         })
+    }
+
+    fn stop_trajectory_animation(&mut self) {
+        if self.animation.active && self.animation.kind == crate::animation::AnimationKind::Trajectory {
+            self.animation.stop();
+            if let Some(ref ctrl) = self.animation_control {
+                ctrl.stop();
+            }
+        }
+    }
+
+    fn reset_mode_animation_for_new_mode(&mut self) {
+        if self.animation.active && self.animation.kind == AnimationKind::NormalMode {
+            if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                    if let Some(&(x, y, z)) = eq_pos.get(i) {
+                        atom.x = x;
+                        atom.y = y;
+                        atom.z = z;
+                    }
+                }
+            }
+            self.animation.equilibrium_positions = Some(
+                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+            );
+            self.animation.phase = 0.0;
+        }
     }
 
     pub fn dispatch(&mut self, cmd: Command) {
@@ -175,19 +214,31 @@ impl AppState {
                 self.messages.info("Selection cleared");
                 self.needs_redraw = true;
             }
-            Command::NextFrame => self.go_to_frame(self.current_frame.saturating_add(1)),
-            Command::PrevFrame => self.go_to_frame(self.current_frame.saturating_sub(1)),
-            Command::FirstFrame => self.go_to_frame(0),
+            Command::NextFrame => {
+                self.stop_trajectory_animation();
+                self.go_to_frame(self.current_frame.saturating_add(1));
+            }
+            Command::PrevFrame => {
+                self.stop_trajectory_animation();
+                self.go_to_frame(self.current_frame.saturating_sub(1));
+            }
+            Command::FirstFrame => {
+                self.stop_trajectory_animation();
+                self.go_to_frame(0);
+            }
             Command::LastFrame => {
+                self.stop_trajectory_animation();
                 let last = self.trajectory.frame_count().saturating_sub(1);
                 self.go_to_frame(last);
             }
             Command::GoToMinEnergy => {
+                self.stop_trajectory_animation();
                 if let Some(idx) = self.trajectory.min_energy_frame() {
                     self.go_to_frame(idx);
                 }
             }
             Command::GoToMaxEnergy => {
+                self.stop_trajectory_animation();
                 if let Some(idx) = self.trajectory.max_energy_frame() {
                     self.go_to_frame(idx);
                 }
@@ -305,6 +356,7 @@ impl AppState {
                         self.mode_viewer.current_mode = (self.mode_viewer.current_mode + 1) % freq.mode_count();
                         self.update_vectors();
                         self.needs_redraw = true;
+                        self.reset_mode_animation_for_new_mode();
                     }
                 }
             }
@@ -318,6 +370,7 @@ impl AppState {
                         };
                         self.update_vectors();
                         self.needs_redraw = true;
+                        self.reset_mode_animation_for_new_mode();
                     }
                 }
             }
@@ -325,6 +378,87 @@ impl AppState {
                 self.mode_viewer.scale = (self.mode_viewer.scale + delta).clamp(0.2, 10.0);
                 self.update_vectors();
                 self.messages.info(&format!("Vector scale: {:.1}", self.mode_viewer.scale));
+                self.needs_redraw = true;
+            }
+            Command::ToggleTrajectoryAnimation => {
+                if self.animation.active && self.animation.kind == AnimationKind::Trajectory {
+                    self.animation.stop();
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.stop();
+                    }
+                    self.messages.info("Trajectory animation stopped");
+                } else {
+                    if self.trajectory.frame_count() <= 1 {
+                        self.messages.info("Need multiple frames for animation");
+                        return;
+                    }
+                    self.animation.stop();
+                    self.animation.active = true;
+                    self.animation.kind = AnimationKind::Trajectory;
+                    self.animation.direction = crate::animation::PlayDirection::Forward;
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.start();
+                    }
+                    self.messages.info("Trajectory animation started (Space to stop)");
+                }
+                self.needs_redraw = true;
+            }
+            Command::ToggleModeAnimation => {
+                if self.animation.active && self.animation.kind == AnimationKind::NormalMode {
+                    if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                        for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                            if let Some(&(x, y, z)) = eq_pos.get(i) {
+                                atom.x = x;
+                                atom.y = y;
+                                atom.z = z;
+                            }
+                        }
+                    }
+                    self.animation.stop();
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.stop();
+                    }
+                    self.messages.info("Mode animation stopped");
+                } else {
+                    if self.find_freq_data_frame().is_none() {
+                        self.messages.info("No frequency data available");
+                        return;
+                    }
+                    if !self.mode_viewer.visible {
+                        self.mode_viewer.visible = true;
+                        self.update_vectors();
+                    }
+                    self.animation.stop();
+                    self.animation.equilibrium_positions = Some(
+                        self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+                    );
+                    self.animation.active = true;
+                    self.animation.kind = AnimationKind::NormalMode;
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.start();
+                    }
+                    self.messages.info("Mode animation started (V to stop)");
+                }
+                self.needs_redraw = true;
+            }
+            Command::AnimationFaster => {
+                self.animation.speed_up();
+                self.messages.info(&format!("Animation speed: {:.1}x", self.animation.speed));
+                self.needs_redraw = true;
+            }
+            Command::AnimationSlower => {
+                self.animation.slow_down();
+                self.messages.info(&format!("Animation speed: {:.1}x", self.animation.speed));
+                self.needs_redraw = true;
+            }
+            Command::AnimationAmplitudeUp => {
+                self.config.animation_mode_amplitude = (self.config.animation_mode_amplitude + 0.2).min(5.0);
+                self.messages.info(&format!("Mode amplitude: {:.1}", self.config.animation_mode_amplitude));
+                self.needs_redraw = true;
+            }
+            Command::AnimationAmplitudeDown => {
+                self.config.animation_mode_amplitude = (self.config.animation_mode_amplitude - 0.2).max(0.1);
+                self.messages.info(&format!("Mode amplitude: {:.1}", self.config.animation_mode_amplitude));
                 self.needs_redraw = true;
             }
             Command::Quit | Command::Redraw => {}
@@ -650,6 +784,42 @@ impl AppState {
         }
     }
 
+    pub fn handle_animation_tick(&mut self) {
+        if !self.animation.active {
+            return;
+        }
+
+        match self.animation.kind {
+            AnimationKind::NormalMode => {
+                let amplitude = self.animation.advance_phase();
+                let mode_amp = self.config.animation_mode_amplitude;
+                if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                    let displacements = &self.molecule.vectors;
+                    let scale = self.molecule.vector_scale;
+                    for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                        if let (Some(&(ex, ey, ez)), Some(&(dx, dy, dz))) =
+                            (eq_pos.get(i), displacements.get(i))
+                        {
+                            atom.x = ex + dx * scale * mode_amp * amplitude;
+                            atom.y = ey + dy * scale * mode_amp * amplitude;
+                            atom.z = ez + dz * scale * mode_amp * amplitude;
+                        }
+                    }
+                }
+                self.needs_redraw = true;
+            }
+            AnimationKind::Trajectory => {
+                if self.animation.advance_trajectory_tick() {
+                    let next = self.animation.next_trajectory_frame(
+                        self.current_frame,
+                        self.trajectory.frame_count(),
+                    );
+                    self.go_to_frame(next);
+                }
+            }
+        }
+    }
+
     pub fn render(&mut self, canvas: &mut dyn Canvas) {
         canvas.clear(self.config.background);
 
@@ -718,6 +888,10 @@ impl AppState {
             mode_scale: self.mode_viewer.scale,
             freq_data: self.find_freq_data_frame(),
             message_count: self.messages.len(),
+            animation_active: self.animation.active,
+            animation_kind: self.animation.kind,
+            animation_speed: self.animation.speed,
+            animation_direction: self.animation.direction,
         };
         hud::draw_hud(canvas, &hud_info, &self.config);
 
@@ -832,6 +1006,11 @@ fn draw_help(canvas: &mut dyn Canvas) {
         ("  Normal Modes:      v => toggle vectors       , / . => prev/next mode", c),
         ("                     < / > => scale mode vectors", c),
         ("", c),
+        ("ANIMATION", c),
+        ("  Playback:          Space => play/pause trajectory    V => play/pause vibration", c),
+        ("  Speed:             1 => slow down    2 => speed up", c),
+        ("  Amplitude:         4 => decrease     5 => increase", c),
+        ("", c),
         ("EXPORT & FILE", c),
         ("  Export:            s => export SVG           x => export XYZ", c),
         ("                     w => export graph data", c),
@@ -896,6 +1075,11 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
     let frame_duration = Duration::from_secs_f64(1.0 / target_fps as f64);
     let mut mouse_state = MouseState::default();
 
+    // Create the application message channel and spawn the animation timer.
+    let (sender, receiver) = mpsc::channel::<AppMessage>();
+    let animation_control = crate::app_message::spawn_animation_timer(sender.clone(), app.config.animation_tick_rate);
+    app.animation_control = Some(animation_control);
+
     app.render(&mut window);
 
     loop {
@@ -944,6 +1128,21 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     app.needs_redraw = true;
                 }
                 _ => {}
+            }
+        }
+
+        // Drain the application message channel.
+        while let Ok(msg) = receiver.try_recv() {
+            match msg {
+                AppMessage::AnimationTick => {
+                    app.handle_animation_tick();
+                }
+                AppMessage::UserCommand(cmd) => {
+                    if matches!(cmd, Command::Quit) {
+                        return;
+                    }
+                    app.dispatch(cmd);
+                }
             }
         }
 

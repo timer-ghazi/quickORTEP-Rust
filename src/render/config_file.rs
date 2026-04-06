@@ -23,6 +23,7 @@ pub struct ConfigFile {
     pub messages: Option<MessagesConfig>,
     pub graph: Option<GraphConfig>,
     pub window: Option<WindowConfig>,
+    pub animation: Option<AnimationConfig>,
 }
 
 #[derive(Deserialize, Default)]
@@ -194,6 +195,14 @@ pub struct GraphConfig {
 pub struct WindowConfig {
     pub width: Option<u32>,
     pub height: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct AnimationConfig {
+    pub tick_rate: Option<u32>,
+    pub default_speed: Option<f64>,
+    pub mode_amplitude: Option<f64>,
 }
 
 // ── Config source tracking ──
@@ -435,6 +444,13 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
     if let Some(w) = &cf.window {
         if let Some(v) = w.width { rc.window_width = v; }
         if let Some(v) = w.height { rc.window_height = v; }
+    }
+
+    // Overlay animation params
+    if let Some(ref anim) = cf.animation {
+        if let Some(v) = anim.tick_rate { rc.animation_tick_rate = v; }
+        if let Some(v) = anim.default_speed { rc.animation_default_speed = v; }
+        if let Some(v) = anim.mode_amplitude { rc.animation_mode_amplitude = v; }
     }
 
     rc

@@ -1,3 +1,4 @@
+use crate::animation::{AnimationKind, PlayDirection};
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
 use crate::render::config::RenderConfig;
@@ -27,6 +28,10 @@ pub struct HudInfo<'a> {
     pub mode_scale: f64,
     pub freq_data: Option<&'a FrequencyData>,
     pub message_count: usize,
+    pub animation_active: bool,
+    pub animation_kind: AnimationKind,
+    pub animation_speed: f64,
+    pub animation_direction: PlayDirection,
 }
 
 /// Draw HUD. Returns the Y position of the topmost HUD line (for layout).
@@ -56,6 +61,23 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, config: &RenderConfig) 
     let axes_str = if info.show_axes { "axes" } else { "no axes" };
     let grid_str = if info.show_grid { "grid" } else { "no grid" };
     lines.push((format!("Display: {}, {}, {}", h_str, axes_str, grid_str), hud_color));
+
+    // Animation status (conditional — only when active)
+    if info.animation_active {
+        let kind_str = match info.animation_kind {
+            AnimationKind::Trajectory => "Trajectory",
+            AnimationKind::NormalMode => "Normal Mode",
+        };
+        let dir_str = match info.animation_direction {
+            PlayDirection::Forward => ">>",
+            PlayDirection::Backward => "<<",
+        };
+        let anim_color = Color::new(0, 200, 255);
+        lines.push((
+            format!("Animation: {} {} {:.1}x  (1/2=speed, 4/5=amplitude, Space/V=stop)", kind_str, dir_str, info.animation_speed),
+            anim_color,
+        ));
+    }
 
     // Normal mode info (conditional — only when visible)
     if info.mode_visible {
