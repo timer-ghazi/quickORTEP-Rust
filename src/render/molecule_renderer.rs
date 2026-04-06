@@ -80,7 +80,10 @@ pub fn render(
             clip_start,
             clip_end,
             base_thickness * view.scale,
-            config.segment_length * view.scale,
+            match bond.kind {
+                super::ortep::BondKind::Nci => config.nci_segment_length * view.scale,
+                _ => config.segment_length * view.scale,
+            },
             config.min_taper,
             config.taper_range,
             z_taper_scale,

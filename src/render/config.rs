@@ -23,6 +23,7 @@ pub struct RenderConfig {
     // Bond rendering
     pub covalent_thickness: f64,
     pub segment_length: f64,
+    pub nci_segment_length: f64,
     pub nci_thickness_ratio: f64,
     pub ts_thickness: f64,
     pub distance_thickness: f64,
@@ -118,6 +119,7 @@ impl RenderConfig {
             atom_scale: 0.4, atom_border_thickness: 0.02, atom_min_radius_px: 2.0,
             meridian_flatten: 0.4,
             covalent_thickness: 0.18, segment_length: 0.22,
+            nci_segment_length: 0.20,
             nci_thickness_ratio: 0.4, ts_thickness: 0.12, distance_thickness: 0.05,
             min_taper: 0.5, taper_range: 0.5,
             background: Color::new(8, 12, 20),
