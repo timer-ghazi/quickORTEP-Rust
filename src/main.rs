@@ -1,25 +1,3 @@
-#[allow(dead_code)]
-mod chem;
-#[allow(dead_code)]
-mod parsers;
-#[allow(dead_code)]
-mod render;
-#[allow(dead_code)]
-mod backend;
-#[allow(dead_code)]
-mod command;
-#[allow(dead_code)]
-mod input;
-mod app;
-#[allow(dead_code)]
-mod ui;
-#[allow(dead_code)]
-mod animation;
-#[allow(dead_code)]
-mod app_message;
-#[allow(dead_code)]
-mod document;
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -31,12 +9,11 @@ fn main() {
 
     let path = &args[1];
 
-    // Load config
-    let (config_file, config_source) = render::config_file::load();
+    let (config_file_data, config_source) = quickortep::render::config_file::load();
     println!("{}", config_source);
-    let config = render::config_file::resolve(&config_file);
+    let config = quickortep::render::config_file::resolve(&config_file_data);
 
-    let result = match parsers::load_file(path) {
+    let result = match quickortep::parsers::load_file(path) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("Error loading file: {}", e);
@@ -44,7 +21,7 @@ fn main() {
         }
     };
 
-    let trajectory = chem::trajectory::Trajectory::new(
+    let trajectory = quickortep::chem::trajectory::Trajectory::new(
         result.raw_frames,
         result.metadata,
         path,
@@ -60,7 +37,7 @@ fn main() {
             .unwrap_or(path)
     );
 
-    let window = match backend::x11::X11Backend::new(
+    let window = match quickortep::backend::x11::X11Backend::new(
         config.window_width, config.window_height, &title,
     ) {
         Ok(w) => w,
@@ -70,7 +47,7 @@ fn main() {
         }
     };
 
-    let app_state = match app::AppState::new(trajectory, path, config) {
+    let app_state = match quickortep::app::AppState::new(trajectory, path, config) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("Error: {}", e);
@@ -78,5 +55,5 @@ fn main() {
         }
     };
 
-    app::event_loop::run(app_state, window);
+    quickortep::app::event_loop::run(app_state, window);
 }
