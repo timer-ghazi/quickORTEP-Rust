@@ -104,6 +104,11 @@ impl AppState {
         ));
 
         let fog_density = config.fog_density;
+        let animation = {
+            let mut anim = AnimationState::default();
+            anim.speed = config.animation_default_speed;
+            anim
+        };
         Ok(Self {
             trajectory,
             current_frame: last_frame,
@@ -125,7 +130,7 @@ impl AppState {
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
-            animation: AnimationState::default(),
+            animation,
             animation_control: None,
         })
     }
@@ -1017,7 +1022,7 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
 
     // Create the application message channel and spawn the animation timer.
     let (sender, receiver) = mpsc::channel::<AppMessage>();
-    let animation_control = crate::app_message::spawn_animation_timer(sender.clone(), 30);
+    let animation_control = crate::app_message::spawn_animation_timer(sender.clone(), app.config.animation_tick_rate);
     app.animation_control = Some(animation_control);
 
     app.render(&mut window);

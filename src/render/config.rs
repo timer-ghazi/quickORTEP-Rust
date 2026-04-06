@@ -113,6 +113,11 @@ pub struct RenderConfig {
     pub label_bg_color: Color,
     pub label_offset_x: f64,
     pub label_offset_y: f64,
+
+    // Animation
+    pub animation_tick_rate: u32,
+    pub animation_default_speed: f64,
+    pub animation_mode_amplitude: f64,
 }
 
 impl RenderConfig {
@@ -164,6 +169,9 @@ impl RenderConfig {
             label_bg_color: Color::new(30, 30, 30),
             label_offset_x: -8.0,
             label_offset_y: -8.0,
+            animation_tick_rate: 30,
+            animation_default_speed: 1.0,
+            animation_mode_amplitude: 1.5,
         }
     }
 
