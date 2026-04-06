@@ -16,6 +16,7 @@ pub struct HudInfo<'a> {
     pub bond_count: usize,
     pub scale: f64,
     pub energy: Option<f64>,
+    pub relative_energy_kcal: Option<f64>,
     pub show_hydrogens: bool,
     pub show_axes: bool,
     pub show_grid: bool,
@@ -93,8 +94,10 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, config: &RenderConfig) 
         }
     }
 
-    // Energy
-    if let Some(e) = info.energy {
+    // Energy — show relative kcal/mol if available, else absolute Ha
+    if let Some(rel_e) = info.relative_energy_kcal {
+        lines.push((format!("Energy: {:.2} kcal/mol (rel. to min)", rel_e), hud_color));
+    } else if let Some(e) = info.energy {
         let e_kcal = e * 627.5094740631;
         lines.push((format!("Energy: {:.6} Ha ({:.2} kcal/mol)", e, e_kcal), hud_color));
     }

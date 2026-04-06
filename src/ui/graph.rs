@@ -16,11 +16,15 @@ pub enum GraphMode {
 
 pub struct GraphState {
     pub mode: GraphMode,
+    pub display: GraphDisplayMode,
 }
 
 impl Default for GraphState {
     fn default() -> Self {
-        Self { mode: GraphMode::Off }
+        Self {
+            mode: GraphMode::Off,
+            display: GraphDisplayMode::Minimal,
+        }
     }
 }
 

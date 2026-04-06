@@ -34,6 +34,7 @@ pub enum Command {
 
     // Graph
     CycleGraph,
+    ToggleGraphSize,
 
     // Export
     ExportSvg,

@@ -50,6 +50,7 @@ pub fn keysym_to_command(
     const XK_B_UPPER: u32 = 0x42;
     const XK_P_UPPER: u32 = 0x50;
     const XK_G: u32 = 0x67;
+    const XK_G_UPPER: u32 = 0x47;
     const XK_A: u32 = 0x61;
     const XK_R_UPPER: u32 = 0x52;
     const XK_W: u32 = 0x77;
@@ -126,6 +127,7 @@ pub fn keysym_to_command(
         XK_B_UPPER => Some(Command::ToggleBond),
         XK_P_UPPER => Some(Command::ToggleBondPropagation),
         XK_G => Some(Command::ToggleGrid),
+        XK_G_UPPER => Some(Command::ToggleGraphSize),
         XK_A => Some(Command::ToggleAxes),
         XK_R_UPPER => Some(Command::ReloadFile),
 

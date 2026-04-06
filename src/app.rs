@@ -122,6 +122,7 @@ impl AppState {
             fog: FogState { enabled: false, density: fog_density },
             graph: GraphState {
                 mode: if frame_count > 1 { GraphMode::Energy } else { GraphMode::Off },
+                display: graph::GraphDisplayMode::Minimal,
             },
             selection: SelectionState::new(),
             messages,
@@ -331,6 +332,13 @@ impl AppState {
                 } else {
                     self.messages.info("Select bonds to create angle/dihedral or single bond for length plot");
                 }
+                self.needs_redraw = true;
+            }
+            Command::ToggleGraphSize => {
+                self.graph.display = match self.graph.display {
+                    graph::GraphDisplayMode::Minimal => graph::GraphDisplayMode::Full,
+                    graph::GraphDisplayMode::Full => graph::GraphDisplayMode::Minimal,
+                };
                 self.needs_redraw = true;
             }
             Command::ExportSvg => {
@@ -1020,6 +1028,12 @@ impl AppState {
         }
 
         // HUD
+        let relative_energy_kcal = {
+            let energies = self.trajectory.energy_trajectory(
+                crate::chem::trajectory::EnergyUnit::KcalPerMol,
+            );
+            energies.get(self.current_frame).copied().flatten()
+        };
         let hud_info = hud::HudInfo {
             frame: self.current_frame,
             total_frames: self.trajectory.frame_count(),
@@ -1027,6 +1041,7 @@ impl AppState {
             bond_count: self.molecule.bonds.len(),
             scale: self.view.scale,
             energy: self.trajectory.energy(self.current_frame),
+            relative_energy_kcal,
             show_hydrogens: self.show_hydrogens,
             show_axes: self.show_axes,
             show_grid: self.show_grid,
@@ -1057,7 +1072,7 @@ impl AppState {
                     data: &data,
                     current_frame: self.current_frame,
                     title: &title,
-                    display: graph::GraphDisplayMode::Minimal,
+                    display: self.graph.display,
                 };
                 viewer.draw(canvas, &self.config);
             }
