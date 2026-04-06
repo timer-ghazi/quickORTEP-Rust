@@ -39,6 +39,57 @@ fn parse_mp2_energy(line: &str) -> Option<f64> {
     normalized.parse::<f64>().ok()
 }
 
+/// Parse a double-hybrid total energy from an E2(...) line.
+///
+/// Line format: ` E2(METHOD) = <corr_energy> E(METHOD) = <total_energy>`
+/// We want the LAST `E(WORD) = value` match — that's the total energy.
+/// Lines like `ScalE2(SS,OS)=` are NOT double-hybrid energy lines.
+fn parse_double_hybrid_energy(line: &str) -> Option<f64> {
+    let trimmed = line.trim();
+    if !trimmed.contains("E2(") {
+        return None;
+    }
+    if trimmed.contains("ScalE2") {
+        return None;
+    }
+
+    // Find the LAST occurrence of ` E(word) = value` pattern on the line.
+    let mut last_energy: Option<f64> = None;
+    let mut search_from = 0;
+    while let Some(pos) = trimmed[search_from..].find(" E(") {
+        let abs_pos = search_from + pos + 1; // position of 'E'
+        if let Some(paren_end) = trimmed[abs_pos..].find(')') {
+            let after_paren = abs_pos + paren_end + 1;
+            let rest = trimmed[after_paren..].trim_start();
+            if let Some(rest) = rest.strip_prefix('=') {
+                let val_str = rest.trim_start().split_whitespace().next().unwrap_or("");
+                let normalized = val_str.replace(['D', 'd'], "E");
+                if let Ok(val) = normalized.parse::<f64>() {
+                    last_energy = Some(val);
+                }
+            }
+        }
+        search_from = search_from + pos + 3;
+    }
+
+    last_energy
+}
+
+/// Parse an external energy from a line starting with "Energy=" or "Recovered energy=".
+fn parse_external_energy(line: &str) -> Option<f64> {
+    let trimmed = line.trim();
+    let rest = if let Some(r) = trimmed.strip_prefix("Energy=") {
+        r
+    } else if let Some(r) = trimmed.strip_prefix("Recovered energy=") {
+        r
+    } else {
+        return None;
+    };
+    let val_str = rest.trim_start().split_whitespace().next()?;
+    let normalized = val_str.replace(['D', 'd'], "E");
+    normalized.parse::<f64>().ok()
+}
+
 /// Convert an atomic number to an element symbol.
 fn atomic_number_to_symbol(atomic_num: u8) -> Result<String, String> {
     crate::chem::elements::lookup_by_number(atomic_num)
@@ -160,8 +211,12 @@ impl Parser for GaussianParser {
 
         let lines: Vec<&str> = content.lines().collect();
         let mut geometries: Vec<Vec<(String, f64, f64, f64)>> = Vec::new();
-        let mut scf_energies: Vec<f64> = Vec::new();
-        let mut mp2_energies: Vec<f64> = Vec::new();
+
+        struct StepEnergy {
+            value: f64,
+            energy_type: EnergyType,
+        }
+        let mut step_energies: Vec<Option<StepEnergy>> = Vec::new();
 
         // Determine which orientation keyword to use.
         // Prefer "Standard orientation:" if present, otherwise fall back to
@@ -186,6 +241,10 @@ impl Parser for GaussianParser {
                         Ok((atoms, end)) => {
                             if !atoms.is_empty() {
                                 geometries.push(atoms);
+                                // Ensure step_energies has an entry for this geometry
+                                while step_energies.len() < geometries.len() {
+                                    step_energies.push(None);
+                                }
                             }
                             i = end;
                             continue;
@@ -199,17 +258,34 @@ impl Parser for GaussianParser {
                 }
             }
 
-            // Detect SCF energy
-            if trimmed.starts_with("SCF Done:") {
-                if let Some(energy) = parse_scf_energy(trimmed) {
-                    scf_energies.push(energy);
-                }
-            }
+            // Energy detection only happens when we have at least one geometry
+            if !geometries.is_empty() {
+                let current_step = geometries.len() - 1;
 
-            // Detect MP2 energy
-            if trimmed.contains("EUMP2") {
-                if let Some(energy) = parse_mp2_energy(trimmed) {
-                    mp2_energies.push(energy);
+                // Helper: only overwrite if new type has higher priority
+                let mut try_set_energy = |value: f64, energy_type: EnergyType| {
+                    let dominated = match &step_energies[current_step] {
+                        Some(existing) => energy_type.priority() > existing.energy_type.priority(),
+                        None => true,
+                    };
+                    if dominated {
+                        step_energies[current_step] = Some(StepEnergy { value, energy_type });
+                    }
+                };
+
+                // Check in priority order: external, double-hybrid, MP2, SCF
+                if let Some(energy) = parse_external_energy(trimmed) {
+                    try_set_energy(energy, EnergyType::External);
+                } else if let Some(energy) = parse_double_hybrid_energy(trimmed) {
+                    try_set_energy(energy, EnergyType::DoubleHybrid);
+                } else if trimmed.contains("EUMP2") {
+                    if let Some(energy) = parse_mp2_energy(trimmed) {
+                        try_set_energy(energy, EnergyType::Mp2);
+                    }
+                } else if trimmed.starts_with("SCF Done:") {
+                    if let Some(energy) = parse_scf_energy(trimmed) {
+                        try_set_energy(energy, EnergyType::Scf);
+                    }
                 }
             }
 
@@ -221,21 +297,16 @@ impl Parser for GaussianParser {
         }
 
         // Build raw XYZ frames and metadata.
-        // Each geometry gets the corresponding energy. For energy, prefer MP2 if
-        // available (same index), otherwise fall back to SCF.
         let mut metadata = TrajectoryMetadata::new("gaussian");
         let mut raw_frames = Vec::with_capacity(geometries.len());
 
         for (frame_idx, atoms) in geometries.iter().enumerate() {
             let atom_count = atoms.len();
 
-            // Determine energy for this frame
-            let energy = if !mp2_energies.is_empty() && frame_idx < mp2_energies.len() {
-                Some(mp2_energies[frame_idx])
-            } else if frame_idx < scf_energies.len() {
-                Some(scf_energies[frame_idx])
-            } else {
-                None
+            // Determine energy for this frame using priority-based selection
+            let (energy, energy_type) = match step_energies.get(frame_idx).and_then(|s| s.as_ref()) {
+                Some(step) => (Some(step.value), Some(step.energy_type.clone())),
+                None => (None, None),
             };
 
             let comment = match energy {
@@ -244,7 +315,7 @@ impl Parser for GaussianParser {
             };
 
             metadata.energies.push(energy);
-            metadata.energy_types.push(energy.map(|_| EnergyType::Scf));
+            metadata.energy_types.push(energy_type);
             metadata.comments.push(comment.clone());
 
             let mut frame_lines = Vec::with_capacity(atom_count + 2);
@@ -354,5 +425,54 @@ mod tests {
     fn test_no_frequencies_in_opt() {
         let result = GaussianParser.parse(&test_data_path("b3lyp-MeOON.log")).unwrap();
         assert!(result.raw_frames.len() > 0);
+    }
+
+    #[test]
+    fn test_parse_double_hybrid_energy() {
+        let line = " E2(DSDPBEP86) =    -0.1053638233D+01 E(DSDPBEP86) =    -0.94410413536860D+03";
+        let result = parse_double_hybrid_energy(line);
+        assert!(result.is_some(), "Should parse DH energy");
+        let energy = result.unwrap();
+        assert!((energy - (-944.10413536860)).abs() < 1e-6, "Expected -944.104..., got {}", energy);
+    }
+
+    #[test]
+    fn test_parse_double_hybrid_energy_not_scale_line() {
+        let line = " DoSCS=T DFT=T ScalE2(SS,OS)=  0.220000  0.520000";
+        assert!(parse_double_hybrid_energy(line).is_none());
+    }
+
+    #[test]
+    fn test_parse_external_energy() {
+        let line = "Energy=  -0.94410413536860D+03";
+        let result = parse_external_energy(line);
+        assert!(result.is_some());
+        assert!((result.unwrap() - (-944.10413536860)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_parse_external_energy_recovered() {
+        let line = "Recovered energy=  -244.967445782";
+        let result = parse_external_energy(line);
+        assert!(result.is_some());
+        assert!((result.unwrap() - (-244.967445782)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_parse_external_energy_not_comment() {
+        let line = " SCF Done:  E(RB3LYP) =  -244.967 Energy= something";
+        assert!(parse_external_energy(line).is_none());
+    }
+
+    #[test]
+    fn test_gaussian_double_hybrid_priority() {
+        let result = GaussianParser.parse(&test_data_path("ch3_cooh_2-sno.log")).unwrap();
+        assert!(result.raw_frames.len() > 1, "Should have multiple frames");
+        use crate::parsers::EnergyType;
+        let first_dh = result.metadata.energy_types.iter()
+            .find(|t| t.as_ref() == Some(&EnergyType::DoubleHybrid));
+        assert!(first_dh.is_some(), "Should have at least one DoubleHybrid energy");
+        let e0 = result.metadata.energies[0].unwrap();
+        assert!(e0 < -944.0, "First energy should be DH (~-944.1), got {}", e0);
     }
 }
