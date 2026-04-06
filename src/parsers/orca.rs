@@ -261,9 +261,10 @@ impl Parser for OrcaParser {
 
         let lines: Vec<&str> = content.lines().collect();
         let mut geometries: Vec<Vec<(String, f64, f64, f64)>> = Vec::new();
-        let mut energies: Vec<f64> = Vec::new();
+        let mut energies: Vec<(usize, f64)> = Vec::new();
         let mut cycle_positions: Vec<(usize, usize)> = Vec::new();
         let mut freq_section_starts: Vec<usize> = Vec::new();
+        let mut current_cycle: usize = 0;
         let mut i = 0;
 
         while i < lines.len() {
@@ -283,12 +284,11 @@ impl Parser for OrcaParser {
                 }
             }
 
-            // Detect final single point energy
+            // Detect final single point energy — associate with current cycle
             if trimmed.starts_with("FINAL SINGLE POINT ENERGY") {
-                // Format: "FINAL SINGLE POINT ENERGY      -817.459912032022"
                 if let Some(val_str) = trimmed.split_whitespace().last() {
                     if let Ok(energy) = val_str.parse::<f64>() {
-                        energies.push(energy);
+                        energies.push((current_cycle, energy));
                     }
                 }
             }
@@ -298,6 +298,7 @@ impl Parser for OrcaParser {
                 if let Some(last_tok) = trimmed.split_whitespace().last() {
                     if let Ok(cycle_num) = last_tok.parse::<usize>() {
                         cycle_positions.push((cycle_num, i));
+                        current_cycle = cycle_num;
                     }
                 }
             }
@@ -322,10 +323,15 @@ impl Parser for OrcaParser {
         for (frame_idx, atoms) in geometries.iter().enumerate() {
             let atom_count = atoms.len();
 
-            let energy = if frame_idx < energies.len() {
-                Some(energies[frame_idx])
+            let energy = if !cycle_positions.is_empty() {
+                // Optimization: look up energy by cycle number (1-based)
+                let cycle_num = frame_idx + 1;
+                energies.iter().rev()
+                    .find(|(c, _)| *c == cycle_num)
+                    .map(|(_, e)| *e)
             } else {
-                None
+                // Single-point or no cycles: use sequential index
+                energies.get(frame_idx).map(|(_, e)| *e)
             };
 
             let comment = match energy {
