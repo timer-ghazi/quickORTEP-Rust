@@ -144,6 +144,24 @@ impl AppState {
         }
     }
 
+    fn reset_mode_animation_for_new_mode(&mut self) {
+        if self.animation.active && self.animation.kind == AnimationKind::NormalMode {
+            if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                    if let Some(&(x, y, z)) = eq_pos.get(i) {
+                        atom.x = x;
+                        atom.y = y;
+                        atom.z = z;
+                    }
+                }
+            }
+            self.animation.equilibrium_positions = Some(
+                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+            );
+            self.animation.phase = 0.0;
+        }
+    }
+
     pub fn dispatch(&mut self, cmd: Command) {
         match cmd {
             Command::Rotate { axis, degrees } => {
@@ -338,21 +356,7 @@ impl AppState {
                         self.mode_viewer.current_mode = (self.mode_viewer.current_mode + 1) % freq.mode_count();
                         self.update_vectors();
                         self.needs_redraw = true;
-                        if self.animation.active && self.animation.kind == crate::animation::AnimationKind::NormalMode {
-                            if let Some(ref eq_pos) = self.animation.equilibrium_positions {
-                                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
-                                    if let Some(&(x, y, z)) = eq_pos.get(i) {
-                                        atom.x = x;
-                                        atom.y = y;
-                                        atom.z = z;
-                                    }
-                                }
-                            }
-                            self.animation.equilibrium_positions = Some(
-                                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
-                            );
-                            self.animation.phase = 0.0;
-                        }
+                        self.reset_mode_animation_for_new_mode();
                     }
                 }
             }
@@ -366,21 +370,7 @@ impl AppState {
                         };
                         self.update_vectors();
                         self.needs_redraw = true;
-                        if self.animation.active && self.animation.kind == crate::animation::AnimationKind::NormalMode {
-                            if let Some(ref eq_pos) = self.animation.equilibrium_positions {
-                                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
-                                    if let Some(&(x, y, z)) = eq_pos.get(i) {
-                                        atom.x = x;
-                                        atom.y = y;
-                                        atom.z = z;
-                                    }
-                                }
-                            }
-                            self.animation.equilibrium_positions = Some(
-                                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
-                            );
-                            self.animation.phase = 0.0;
-                        }
+                        self.reset_mode_animation_for_new_mode();
                     }
                 }
             }
@@ -792,6 +782,7 @@ impl AppState {
         match self.animation.kind {
             AnimationKind::NormalMode => {
                 let amplitude = self.animation.advance_phase();
+                let mode_amp = self.config.animation_mode_amplitude;
                 if let Some(ref eq_pos) = self.animation.equilibrium_positions {
                     let displacements = &self.molecule.vectors;
                     let scale = self.molecule.vector_scale;
@@ -799,9 +790,9 @@ impl AppState {
                         if let (Some(&(ex, ey, ez)), Some(&(dx, dy, dz))) =
                             (eq_pos.get(i), displacements.get(i))
                         {
-                            atom.x = ex + dx * scale * amplitude;
-                            atom.y = ey + dy * scale * amplitude;
-                            atom.z = ez + dz * scale * amplitude;
+                            atom.x = ex + dx * scale * mode_amp * amplitude;
+                            atom.y = ey + dy * scale * mode_amp * amplitude;
+                            atom.z = ez + dz * scale * mode_amp * amplitude;
                         }
                     }
                 }
@@ -809,8 +800,10 @@ impl AppState {
             }
             AnimationKind::Trajectory => {
                 if self.animation.advance_trajectory_tick() {
-                    let max_frame = self.trajectory.frame_count().saturating_sub(1);
-                    let next = self.animation.next_trajectory_frame(self.current_frame, max_frame);
+                    let next = self.animation.next_trajectory_frame(
+                        self.current_frame,
+                        self.trajectory.frame_count(),
+                    );
                     self.go_to_frame(next);
                 }
             }
