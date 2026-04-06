@@ -435,9 +435,9 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
 
     // Overlay graph params
     if let Some(g) = &cf.graph {
-        if let Some(v) = g.thumbnail_width { rc.graph_width = v; }
-        if let Some(v) = g.thumbnail_height { rc.graph_height = v; }
-        if let Some(v) = g.thumbnail_margin { rc.graph_margin = v; }
+        if let Some(v) = g.thumbnail_width { rc.graph_thumb_width = v; }
+        if let Some(v) = g.thumbnail_height { rc.graph_thumb_height = v; }
+        if let Some(v) = g.thumbnail_margin { rc.graph_thumb_margin = v; }
     }
 
     // Overlay window params
@@ -686,7 +686,7 @@ mod tests {
         assert_eq!(rc.rotation_increment_deg, 10.0);
         assert_eq!(rc.hud_font_size, 16.0);
         assert_eq!(rc.messages_max, 5);
-        assert_eq!(rc.graph_width, 250.0);
+        assert_eq!(rc.graph_thumb_width, 250.0);
         assert_eq!(rc.window_width, 800);
         assert_eq!(rc.window_height, 600);
     }
