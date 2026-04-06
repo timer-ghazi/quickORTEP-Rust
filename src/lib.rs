@@ -14,3 +14,5 @@ pub mod ui;
 pub mod animation;
 #[allow(dead_code)]
 pub mod app_message;
+#[allow(dead_code)]
+pub mod document;
