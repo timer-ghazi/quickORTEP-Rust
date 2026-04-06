@@ -120,7 +120,9 @@ impl AppState {
             show_help: false,
             effects_3d: Effects3DMode::Off,
             fog: FogState { enabled: false, density: fog_density },
-            graph: GraphState::default(),
+            graph: GraphState {
+                mode: if frame_count > 1 { GraphMode::Energy } else { GraphMode::Off },
+            },
             selection: SelectionState::new(),
             messages,
             show_grid: true,
@@ -275,7 +277,60 @@ impl AppState {
                 self.needs_redraw = true;
             }
             Command::CycleGraph => {
-                self.graph.mode = self.graph.mode.next();
+                if self.selection.selected_atoms.len() >= 4 {
+                    if self.graph.mode == GraphMode::Energy || self.graph.mode == GraphMode::Off {
+                        self.graph.mode = GraphMode::Dihedral;
+                        let (a, b, c, d) = (
+                            self.selection.selected_atoms[0],
+                            self.selection.selected_atoms[1],
+                            self.selection.selected_atoms[2],
+                            self.selection.selected_atoms[3],
+                        );
+                        self.messages.info(&format!(
+                            "Showing dihedral plot for {}{}-{}{}-{}{}-{}{}",
+                            self.atom_symbol(a), a+1, self.atom_symbol(b), b+1,
+                            self.atom_symbol(c), c+1, self.atom_symbol(d), d+1,
+                        ));
+                    } else {
+                        self.graph.mode = GraphMode::Energy;
+                        self.messages.info("Showing energy plot");
+                    }
+                } else if self.selection.selected_atoms.len() >= 3 {
+                    if self.graph.mode == GraphMode::Energy || self.graph.mode == GraphMode::Off {
+                        self.graph.mode = GraphMode::Angle;
+                        let (a, b, c) = (
+                            self.selection.selected_atoms[0],
+                            self.selection.selected_atoms[1],
+                            self.selection.selected_atoms[2],
+                        );
+                        self.messages.info(&format!(
+                            "Showing angle plot for {}{}-{}{}-{}{}",
+                            self.atom_symbol(a), a+1, self.atom_symbol(b), b+1,
+                            self.atom_symbol(c), c+1,
+                        ));
+                    } else {
+                        self.graph.mode = GraphMode::Energy;
+                        self.messages.info("Showing energy plot");
+                    }
+                } else if self.bond_length_atoms().is_some() {
+                    if self.graph.mode == GraphMode::Energy || self.graph.mode == GraphMode::Off {
+                        self.graph.mode = GraphMode::BondLength;
+                        if let Some((a1, a2)) = self.bond_length_atoms() {
+                            self.messages.info(&format!(
+                                "Showing bond length for {}{}-{}{}",
+                                self.atom_symbol(a1), a1+1, self.atom_symbol(a2), a2+1,
+                            ));
+                        }
+                    } else {
+                        self.graph.mode = GraphMode::Energy;
+                        self.messages.info("Showing energy plot");
+                    }
+                } else if self.graph.mode != GraphMode::Energy && self.graph.mode != GraphMode::Off {
+                    self.graph.mode = GraphMode::Energy;
+                    self.messages.info("Showing energy plot");
+                } else {
+                    self.messages.info("Select bonds to create angle/dihedral or single bond for length plot");
+                }
                 self.needs_redraw = true;
             }
             Command::ExportSvg => {
@@ -625,6 +680,101 @@ impl AppState {
         self.needs_redraw = true;
     }
 
+    /// Build graph data for the current mode, falling back to energy if the
+    /// active mode's selection requirements aren't met.
+    fn build_graph_data(&mut self) -> Option<(Vec<Option<f64>>, String)> {
+        match self.graph.mode {
+            GraphMode::Off => None,
+            GraphMode::Energy => {
+                let energies = self.trajectory.energy_trajectory(
+                    crate::chem::trajectory::EnergyUnit::KcalPerMol,
+                );
+                if energies.iter().any(|e| e.is_some()) {
+                    Some((energies, "Energy".to_string()))
+                } else {
+                    None
+                }
+            }
+            GraphMode::BondLength => {
+                if let Some((a1, a2)) = self.bond_length_atoms() {
+                    let data = self.trajectory.bond_length_trajectory(a1, a2);
+                    let title = format!(
+                        "{}{}-{}{}",
+                        self.atom_symbol(a1), a1 + 1,
+                        self.atom_symbol(a2), a2 + 1,
+                    );
+                    Some((data, title))
+                } else {
+                    // Fallback to energy
+                    self.graph.mode = GraphMode::Energy;
+                    self.build_graph_data()
+                }
+            }
+            GraphMode::Angle => {
+                if self.selection.selected_atoms.len() >= 3 {
+                    let (a, b, c) = (
+                        self.selection.selected_atoms[0],
+                        self.selection.selected_atoms[1],
+                        self.selection.selected_atoms[2],
+                    );
+                    let data = self.trajectory.angle_trajectory(a, b, c);
+                    let title = format!(
+                        "{}{}-{}{}-{}{}",
+                        self.atom_symbol(a), a + 1,
+                        self.atom_symbol(b), b + 1,
+                        self.atom_symbol(c), c + 1,
+                    );
+                    Some((data, title))
+                } else {
+                    self.graph.mode = GraphMode::Energy;
+                    self.build_graph_data()
+                }
+            }
+            GraphMode::Dihedral => {
+                if self.selection.selected_atoms.len() >= 4 {
+                    let (a, b, c, d) = (
+                        self.selection.selected_atoms[0],
+                        self.selection.selected_atoms[1],
+                        self.selection.selected_atoms[2],
+                        self.selection.selected_atoms[3],
+                    );
+                    let data = self.trajectory.dihedral_trajectory(a, b, c, d);
+                    let title = format!(
+                        "{}{}-{}{}-{}{}-{}{}",
+                        self.atom_symbol(a), a + 1,
+                        self.atom_symbol(b), b + 1,
+                        self.atom_symbol(c), c + 1,
+                        self.atom_symbol(d), d + 1,
+                    );
+                    Some((data, title))
+                } else {
+                    self.graph.mode = GraphMode::Energy;
+                    self.build_graph_data()
+                }
+            }
+        }
+    }
+
+    /// Get the two atom indices for bond length mode.
+    fn bond_length_atoms(&self) -> Option<(usize, usize)> {
+        if self.selection.selected_atoms.len() == 2 {
+            Some((self.selection.selected_atoms[0], self.selection.selected_atoms[1]))
+        } else if let Some(&(a1, a2)) = self.selection.selected_bonds.first() {
+            Some((a1, a2))
+        } else {
+            None
+        }
+    }
+
+    /// Get the element symbol for an atom index, or "?" if out of range.
+    fn atom_symbol(&self, idx: usize) -> &str {
+        self.molecule
+            .atoms
+            .get(idx)
+            .map(|a| a.symbol.as_str())
+            .unwrap_or("?")
+    }
+
     fn cycle_selected_bond_type(&mut self) {
         if self.selection.selected_bonds.is_empty() {
             self.messages.info("No bond selected");
@@ -899,59 +1049,16 @@ impl AppState {
         self.messages.draw(canvas, &self.config);
 
         // Graph
-        match self.graph.mode {
-            GraphMode::Off => {}
-            GraphMode::Energy => {
-                let energies = self.trajectory.energy_trajectory(
-                    crate::chem::trajectory::EnergyUnit::KcalPerMol,
-                );
-                graph::draw_energy_graph(
-                    canvas, &energies, self.current_frame, &self.config,
-                );
-            }
-            GraphMode::BondLength => {
-                if self.selection.selected_atoms.len() == 2 {
-                    let a1 = self.selection.selected_atoms[0];
-                    let a2 = self.selection.selected_atoms[1];
-                    let data = self.trajectory.bond_length_trajectory(a1, a2);
-                    let label = format!("d({}{}-{}{}) \u{00c5}",
-                        self.molecule.atoms.get(a1).map(|a| a.symbol.as_str()).unwrap_or("?"), a1 + 1,
-                        self.molecule.atoms.get(a2).map(|a| a.symbol.as_str()).unwrap_or("?"), a2 + 1,
-                    );
-                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
-                } else if let Some(&(a1, a2)) = self.selection.selected_bonds.first() {
-                    let data = self.trajectory.bond_length_trajectory(a1, a2);
-                    let label = format!("d({}{}-{}{}) \u{00c5}",
-                        self.molecule.atoms.get(a1).map(|a| a.symbol.as_str()).unwrap_or("?"), a1 + 1,
-                        self.molecule.atoms.get(a2).map(|a| a.symbol.as_str()).unwrap_or("?"), a2 + 1,
-                    );
-                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
-                }
-            }
-            GraphMode::Angle => {
-                if self.selection.selected_atoms.len() >= 3 {
-                    let (a, b, c) = (
-                        self.selection.selected_atoms[0],
-                        self.selection.selected_atoms[1],
-                        self.selection.selected_atoms[2],
-                    );
-                    let data = self.trajectory.angle_trajectory(a, b, c);
-                    let label = "Angle (deg)".to_string();
-                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
-                }
-            }
-            GraphMode::Dihedral => {
-                if self.selection.selected_atoms.len() >= 4 {
-                    let (a, b, c, d) = (
-                        self.selection.selected_atoms[0],
-                        self.selection.selected_atoms[1],
-                        self.selection.selected_atoms[2],
-                        self.selection.selected_atoms[3],
-                    );
-                    let data = self.trajectory.dihedral_trajectory(a, b, c, d);
-                    let label = "Dihedral (deg)".to_string();
-                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
-                }
+        if self.trajectory.frame_count() > 1 {
+            let graph_data = self.build_graph_data();
+            if let Some((data, title)) = graph_data {
+                let viewer = graph::GraphViewer {
+                    data: &data,
+                    current_frame: self.current_frame,
+                    title: &title,
+                    display: graph::GraphDisplayMode::Minimal,
+                };
+                viewer.draw(canvas, &self.config);
             }
         }
 
