@@ -829,6 +829,10 @@ impl AppState {
             mode_scale: self.mode_viewer.scale,
             freq_data: self.find_freq_data_frame(),
             message_count: self.messages.len(),
+            animation_active: self.animation.active,
+            animation_kind: self.animation.kind,
+            animation_speed: self.animation.speed,
+            animation_direction: self.animation.direction,
         };
         hud::draw_hud(canvas, &hud_info, &self.config);
 
