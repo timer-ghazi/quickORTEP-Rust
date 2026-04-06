@@ -158,7 +158,7 @@ fn parse_xyz_frame(
         return Err(format!("Frame {} has too few lines", frame_index));
     }
 
-    let scale = coord_unit.map(|u| coordinate_scale_factor(u)).unwrap_or(1.0);
+    let scale = coord_unit.map(coordinate_scale_factor).unwrap_or(1.0);
 
     let atom_count: usize = lines[0]
         .trim()

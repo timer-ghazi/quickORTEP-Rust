@@ -108,6 +108,7 @@ fn is_mode_header(line: &str) -> bool {
 /// Parse a single VIBRATIONAL FREQUENCIES section starting at `start`.
 ///
 /// Returns `Some(FrequencyData)` with non-zero-frequency modes, or `None`.
+#[allow(clippy::needless_range_loop)]
 fn parse_orca_frequency_section(
     lines: &[&str],
     start: usize,
@@ -199,7 +200,7 @@ fn parse_orca_frequency_section(
                     break;
                 }
                 let parts: Vec<&str> = dline.split_whitespace().collect();
-                if parts.len() >= n_modes_in_block + 1 {
+                if parts.len() > n_modes_in_block {
                     if let Ok(coord_idx) = parts[0].parse::<usize>() {
                         let atom_idx = coord_idx / 3;
                         let component = coord_idx % 3;

@@ -62,7 +62,7 @@ fn parse_double_hybrid_energy(line: &str) -> Option<f64> {
             let after_paren = abs_pos + paren_end + 1;
             let rest = trimmed[after_paren..].trim_start();
             if let Some(rest) = rest.strip_prefix('=') {
-                let val_str = rest.trim_start().split_whitespace().next().unwrap_or("");
+                let val_str = rest.split_whitespace().next().unwrap_or("");
                 let normalized = val_str.replace(['D', 'd'], "E");
                 if let Ok(val) = normalized.parse::<f64>() {
                     last_energy = Some(val);
@@ -85,7 +85,7 @@ fn parse_external_energy(line: &str) -> Option<f64> {
     } else {
         return None;
     };
-    let val_str = rest.trim_start().split_whitespace().next()?;
+    let val_str = rest.split_whitespace().next()?;
     let normalized = val_str.replace(['D', 'd'], "E");
     normalized.parse::<f64>().ok()
 }
