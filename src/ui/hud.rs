@@ -74,7 +74,7 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, config: &RenderConfig) 
         };
         let anim_color = Color::new(0, 200, 255);
         lines.push((
-            format!("Animation: {} {} {:.1}x  (1/2=speed, Space/V=stop)", kind_str, dir_str, info.animation_speed),
+            format!("Animation: {} {} {:.1}x  (1/2=speed, 4/5=amplitude, Space/V=stop)", kind_str, dir_str, info.animation_speed),
             anim_color,
         ));
     }

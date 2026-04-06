@@ -451,6 +451,16 @@ impl AppState {
                 self.messages.info(&format!("Animation speed: {:.1}x", self.animation.speed));
                 self.needs_redraw = true;
             }
+            Command::AnimationAmplitudeUp => {
+                self.config.animation_mode_amplitude = (self.config.animation_mode_amplitude + 0.2).min(5.0);
+                self.messages.info(&format!("Mode amplitude: {:.1}", self.config.animation_mode_amplitude));
+                self.needs_redraw = true;
+            }
+            Command::AnimationAmplitudeDown => {
+                self.config.animation_mode_amplitude = (self.config.animation_mode_amplitude - 0.2).max(0.1);
+                self.messages.info(&format!("Mode amplitude: {:.1}", self.config.animation_mode_amplitude));
+                self.needs_redraw = true;
+            }
             Command::Quit | Command::Redraw => {}
         }
     }
@@ -999,6 +1009,7 @@ fn draw_help(canvas: &mut dyn Canvas) {
         ("ANIMATION", c),
         ("  Playback:          Space => play/pause trajectory    V => play/pause vibration", c),
         ("  Speed:             1 => slow down    2 => speed up", c),
+        ("  Amplitude:         4 => decrease     5 => increase", c),
         ("", c),
         ("EXPORT & FILE", c),
         ("  Export:            s => export SVG           x => export XYZ", c),

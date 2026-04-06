@@ -68,6 +68,8 @@ pub enum Command {
     ToggleModeAnimation,
     AnimationFaster,
     AnimationSlower,
+    AnimationAmplitudeUp,
+    AnimationAmplitudeDown,
 
     Quit,
     Redraw,

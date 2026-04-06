@@ -171,7 +171,7 @@ impl RenderConfig {
             label_offset_y: -8.0,
             animation_tick_rate: 30,
             animation_default_speed: 1.0,
-            animation_mode_amplitude: 1.5,
+            animation_mode_amplitude: 0.5,
         }
     }
 

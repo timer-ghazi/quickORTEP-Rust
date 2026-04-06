@@ -63,6 +63,8 @@ pub fn keysym_to_command(
     const XK_V_UPPER: u32 = 0x56;
     const XK_1: u32 = 0x31;
     const XK_2: u32 = 0x32;
+    const XK_4: u32 = 0x34;
+    const XK_5: u32 = 0x35;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -rotation_deg }),
@@ -137,6 +139,8 @@ pub fn keysym_to_command(
         XK_V_UPPER => Some(Command::ToggleModeAnimation),
         XK_1 => Some(Command::AnimationSlower),
         XK_2 => Some(Command::AnimationFaster),
+        XK_4 => Some(Command::AnimationAmplitudeDown),
+        XK_5 => Some(Command::AnimationAmplitudeUp),
 
         _ => None,
     }
