@@ -690,7 +690,8 @@ impl AppState {
 
     /// Build graph data for the current mode, falling back to energy if the
     /// active mode's selection requirements aren't met.
-    fn build_graph_data(&mut self) -> Option<(Vec<Option<f64>>, String)> {
+    /// Returns (data, title, x_axis_label, y_axis_label).
+    fn build_graph_data(&mut self) -> Option<(Vec<Option<f64>>, String, String, String)> {
         match self.graph.mode {
             GraphMode::Off => None,
             GraphMode::Energy => {
@@ -698,7 +699,7 @@ impl AppState {
                     crate::chem::trajectory::EnergyUnit::KcalPerMol,
                 );
                 if energies.iter().any(|e| e.is_some()) {
-                    Some((energies, "Energy".to_string()))
+                    Some((energies, "Energy".to_string(), "Frame".to_string(), "kcal/mol".to_string()))
                 } else {
                     None
                 }
@@ -711,9 +712,8 @@ impl AppState {
                         self.atom_symbol(a1), a1 + 1,
                         self.atom_symbol(a2), a2 + 1,
                     );
-                    Some((data, title))
+                    Some((data, title, "Frame".to_string(), "\u{00c5}".to_string()))
                 } else {
-                    // Fallback to energy
                     self.graph.mode = GraphMode::Energy;
                     self.build_graph_data()
                 }
@@ -732,7 +732,7 @@ impl AppState {
                         self.atom_symbol(b), b + 1,
                         self.atom_symbol(c), c + 1,
                     );
-                    Some((data, title))
+                    Some((data, title, "Frame".to_string(), "deg".to_string()))
                 } else {
                     self.graph.mode = GraphMode::Energy;
                     self.build_graph_data()
@@ -754,7 +754,7 @@ impl AppState {
                         self.atom_symbol(c), c + 1,
                         self.atom_symbol(d), d + 1,
                     );
-                    Some((data, title))
+                    Some((data, title, "Frame".to_string(), "deg".to_string()))
                 } else {
                     self.graph.mode = GraphMode::Energy;
                     self.build_graph_data()
@@ -1067,11 +1067,13 @@ impl AppState {
         // Graph
         if self.trajectory.frame_count() > 1 {
             let graph_data = self.build_graph_data();
-            if let Some((data, title)) = graph_data {
+            if let Some((data, title, x_label, y_label)) = graph_data {
                 let viewer = graph::GraphViewer {
                     data: &data,
                     current_frame: self.current_frame,
                     title: &title,
+                    x_axis_label: &x_label,
+                    y_axis_label: &y_label,
                     display: self.graph.display,
                 };
                 viewer.draw(canvas, &self.config);

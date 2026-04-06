@@ -49,6 +49,8 @@ pub struct GraphViewer<'a> {
 
     // Titles
     pub title: &'a str,
+    pub x_axis_label: &'a str, // e.g. "Frame"
+    pub y_axis_label: &'a str, // e.g. "kcal/mol", "Å", "deg"
 
     // Layout
     pub display: GraphDisplayMode,
@@ -87,6 +89,15 @@ impl<'a> GraphViewer<'a> {
         let axis_thickness = 2.0;
         let data_thickness = 2.0;
         let tick_thickness = 2.0;
+
+        // Black background for Full mode (X11 has no alpha blending)
+        if self.display == GraphDisplayMode::Full {
+            let pad = 10.0;
+            canvas.draw_filled_rect(
+                gx - pad, gy - pad, gw + 2.0 * pad, gh + 2.0 * pad,
+                crate::render::color::Color::new(0, 0, 0),
+            );
+        }
 
         // "No data" message
         if valid.is_empty() {
@@ -229,6 +240,33 @@ impl<'a> GraphViewer<'a> {
                         font_size,
                     );
                 }
+            }
+        }
+
+        // --- Axis labels (Full mode only) ---
+        if self.display == GraphDisplayMode::Full {
+            let label_fs = 11.0;
+            // X-axis label: centered below x-axis tick labels
+            if !self.x_axis_label.is_empty() {
+                let (tw, _) = canvas.get_text_dimensions(self.x_axis_label, label_fs);
+                canvas.draw_text(
+                    plot_x + (plot_w - tw) / 2.0,
+                    plot_y + plot_h + 35.0,
+                    self.x_axis_label,
+                    axis_color,
+                    label_fs,
+                );
+            }
+            // Y-axis label: positioned at the top of the y-axis, left of tick labels
+            if !self.y_axis_label.is_empty() {
+                let (tw, _) = canvas.get_text_dimensions(self.y_axis_label, label_fs);
+                canvas.draw_text(
+                    plot_x - tw - 10.0,
+                    plot_y - 8.0,
+                    self.y_axis_label,
+                    axis_color,
+                    label_fs,
+                );
             }
         }
     }
