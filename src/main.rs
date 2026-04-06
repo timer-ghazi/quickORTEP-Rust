@@ -13,6 +13,8 @@ mod input;
 mod app;
 #[allow(dead_code)]
 mod ui;
+#[allow(dead_code)]
+mod animation;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
