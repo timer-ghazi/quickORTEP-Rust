@@ -35,6 +35,45 @@ impl BondEditTracker {
 
     pub fn clear(&mut self) { self.edits.clear(); }
     pub fn toggle_propagation(&mut self) { self.propagate = !self.propagate; }
+
+    /// Replay all recorded edits onto a molecule's bond_matrix.
+    /// Skips edits that reference out-of-range atom indices.
+    pub fn apply_to_molecule(&self, mol: &mut crate::chem::molecule::Molecule) {
+        let n = mol.atoms.len();
+        for edit in &self.edits {
+            match edit {
+                BondEdit::Add { atom1, atom2, kind } => {
+                    if *atom1 < n && *atom2 < n {
+                        let val = bond_kind_to_matrix_value(*kind);
+                        mol.bond_matrix[*atom1][*atom2] = val;
+                        mol.bond_matrix[*atom2][*atom1] = val;
+                    }
+                }
+                BondEdit::Remove { atom1, atom2 } => {
+                    if *atom1 < n && *atom2 < n {
+                        mol.bond_matrix[*atom1][*atom2] = 0.0;
+                        mol.bond_matrix[*atom2][*atom1] = 0.0;
+                    }
+                }
+                BondEdit::ChangeType { atom1, atom2, kind } => {
+                    if *atom1 < n && *atom2 < n {
+                        let val = bond_kind_to_matrix_value(*kind);
+                        mol.bond_matrix[*atom1][*atom2] = val;
+                        mol.bond_matrix[*atom2][*atom1] = val;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn bond_kind_to_matrix_value(kind: BondKind) -> f64 {
+    match kind {
+        BondKind::Covalent => 1.0,
+        BondKind::Nci => 0.5,
+        BondKind::Ts => 0.75,
+        BondKind::Distance => 0.25,
+    }
 }
 
 #[cfg(test)]
@@ -64,5 +103,62 @@ mod tests {
         assert!(!t.propagate);
         t.toggle_propagation();
         assert!(t.propagate);
+    }
+
+    #[test]
+    fn test_apply_add_bond() {
+        let mut t = BondEditTracker::new();
+        t.record(BondEdit::Add { atom1: 0, atom2: 1, kind: BondKind::Covalent });
+        let atoms = vec![
+            crate::chem::atom::Atom::new("O", 0.0, 0.0, 0.0),
+            crate::chem::atom::Atom::new("H", 1.0, 0.0, 0.0),
+        ];
+        let mut mol = crate::chem::molecule::Molecule::from_atoms("test", atoms);
+        t.apply_to_molecule(&mut mol);
+        assert_eq!(mol.bond_matrix[0][1], 1.0);
+        assert_eq!(mol.bond_matrix[1][0], 1.0);
+    }
+
+    #[test]
+    fn test_apply_remove_bond() {
+        let mut t = BondEditTracker::new();
+        t.record(BondEdit::Remove { atom1: 0, atom2: 1 });
+        let atoms = vec![
+            crate::chem::atom::Atom::new("O", 0.0, 0.0, 0.0),
+            crate::chem::atom::Atom::new("H", 1.0, 0.0, 0.0),
+        ];
+        let mut mol = crate::chem::molecule::Molecule::from_atoms("test", atoms);
+        mol.bond_matrix[0][1] = 1.0;
+        mol.bond_matrix[1][0] = 1.0;
+        t.apply_to_molecule(&mut mol);
+        assert_eq!(mol.bond_matrix[0][1], 0.0);
+        assert_eq!(mol.bond_matrix[1][0], 0.0);
+    }
+
+    #[test]
+    fn test_apply_change_type() {
+        let mut t = BondEditTracker::new();
+        t.record(BondEdit::ChangeType { atom1: 0, atom2: 1, kind: BondKind::Nci });
+        let atoms = vec![
+            crate::chem::atom::Atom::new("O", 0.0, 0.0, 0.0),
+            crate::chem::atom::Atom::new("H", 1.0, 0.0, 0.0),
+        ];
+        let mut mol = crate::chem::molecule::Molecule::from_atoms("test", atoms);
+        mol.bond_matrix[0][1] = 1.0;
+        mol.bond_matrix[1][0] = 1.0;
+        t.apply_to_molecule(&mut mol);
+        assert_eq!(mol.bond_matrix[0][1], 0.5);
+        assert_eq!(mol.bond_matrix[1][0], 0.5);
+    }
+
+    #[test]
+    fn test_apply_skips_out_of_range() {
+        let mut t = BondEditTracker::new();
+        t.record(BondEdit::Add { atom1: 10, atom2: 20, kind: BondKind::Covalent });
+        let atoms = vec![crate::chem::atom::Atom::new("H", 0.0, 0.0, 0.0)];
+        let mut mol = crate::chem::molecule::Molecule::from_atoms("test", atoms);
+        // Should not panic
+        t.apply_to_molecule(&mut mol);
+        assert_eq!(mol.bond_matrix.len(), 1);
     }
 }
