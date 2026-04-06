@@ -725,14 +725,60 @@ impl AppState {
         self.messages.draw(canvas, &self.config);
 
         // Graph
-        if self.graph.mode == GraphMode::Energy {
-            let energies = self.trajectory.energy_trajectory(
-                crate::chem::trajectory::EnergyUnit::KcalPerMol,
-            );
-            graph::draw_energy_graph(
-                canvas, &energies, self.current_frame,
-                &self.config,
-            );
+        match self.graph.mode {
+            GraphMode::Off => {}
+            GraphMode::Energy => {
+                let energies = self.trajectory.energy_trajectory(
+                    crate::chem::trajectory::EnergyUnit::KcalPerMol,
+                );
+                graph::draw_energy_graph(
+                    canvas, &energies, self.current_frame, &self.config,
+                );
+            }
+            GraphMode::BondLength => {
+                if self.selection.selected_atoms.len() == 2 {
+                    let a1 = self.selection.selected_atoms[0];
+                    let a2 = self.selection.selected_atoms[1];
+                    let data = self.trajectory.bond_length_trajectory(a1, a2);
+                    let label = format!("d({}{}-{}{}) \u{00c5}",
+                        self.molecule.atoms.get(a1).map(|a| a.symbol.as_str()).unwrap_or("?"), a1 + 1,
+                        self.molecule.atoms.get(a2).map(|a| a.symbol.as_str()).unwrap_or("?"), a2 + 1,
+                    );
+                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
+                } else if let Some(&(a1, a2)) = self.selection.selected_bonds.first() {
+                    let data = self.trajectory.bond_length_trajectory(a1, a2);
+                    let label = format!("d({}{}-{}{}) \u{00c5}",
+                        self.molecule.atoms.get(a1).map(|a| a.symbol.as_str()).unwrap_or("?"), a1 + 1,
+                        self.molecule.atoms.get(a2).map(|a| a.symbol.as_str()).unwrap_or("?"), a2 + 1,
+                    );
+                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
+                }
+            }
+            GraphMode::Angle => {
+                if self.selection.selected_atoms.len() >= 3 {
+                    let (a, b, c) = (
+                        self.selection.selected_atoms[0],
+                        self.selection.selected_atoms[1],
+                        self.selection.selected_atoms[2],
+                    );
+                    let data = self.trajectory.angle_trajectory(a, b, c);
+                    let label = "Angle (deg)".to_string();
+                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
+                }
+            }
+            GraphMode::Dihedral => {
+                if self.selection.selected_atoms.len() >= 4 {
+                    let (a, b, c, d) = (
+                        self.selection.selected_atoms[0],
+                        self.selection.selected_atoms[1],
+                        self.selection.selected_atoms[2],
+                        self.selection.selected_atoms[3],
+                    );
+                    let data = self.trajectory.dihedral_trajectory(a, b, c, d);
+                    let label = "Dihedral (deg)".to_string();
+                    graph::draw_graph(canvas, &data, self.current_frame, &label, &self.config);
+                }
+            }
         }
 
         // Help overlay

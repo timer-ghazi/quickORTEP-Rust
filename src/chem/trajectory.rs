@@ -124,6 +124,66 @@ impl Trajectory {
             .map(|(i, _)| i)
     }
 
+    /// Compute bond length between two atoms across all frames.
+    /// Indices are 0-based.
+    pub fn bond_length_trajectory(&mut self, a1: usize, a2: usize) -> Vec<Option<f64>> {
+        let n = self.frame_count();
+        let mut result = Vec::with_capacity(n);
+        for i in 0..n {
+            let val = if let Ok(mol) = self.get_frame(i) {
+                if a1 < mol.atoms.len() && a2 < mol.atoms.len() {
+                    Some(crate::chem::geometry::distance(&mol.atoms[a1], &mol.atoms[a2]))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            result.push(val);
+        }
+        result
+    }
+
+    /// Compute angle at atom b across all frames.
+    /// Indices are 0-based.
+    pub fn angle_trajectory(&mut self, a: usize, b: usize, c: usize) -> Vec<Option<f64>> {
+        let n = self.frame_count();
+        let mut result = Vec::with_capacity(n);
+        for i in 0..n {
+            let val = if let Ok(mol) = self.get_frame(i) {
+                if a < mol.atoms.len() && b < mol.atoms.len() && c < mol.atoms.len() {
+                    Some(crate::chem::geometry::angle(&mol.atoms[a], &mol.atoms[b], &mol.atoms[c]))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            result.push(val);
+        }
+        result
+    }
+
+    /// Compute dihedral angle across all frames.
+    /// Indices are 0-based.
+    pub fn dihedral_trajectory(&mut self, a: usize, b: usize, c: usize, d: usize) -> Vec<Option<f64>> {
+        let n = self.frame_count();
+        let mut result = Vec::with_capacity(n);
+        for i in 0..n {
+            let val = if let Ok(mol) = self.get_frame(i) {
+                if a < mol.atoms.len() && b < mol.atoms.len() && c < mol.atoms.len() && d < mol.atoms.len() {
+                    Some(crate::chem::geometry::dihedral(&mol.atoms[a], &mol.atoms[b], &mol.atoms[c], &mol.atoms[d]))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            result.push(val);
+        }
+        result
+    }
+
     /// Clear the frame cache (useful after file reload).
     pub fn clear_cache(&mut self) {
         self.cache.clear();
