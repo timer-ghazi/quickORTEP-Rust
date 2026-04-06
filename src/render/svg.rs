@@ -62,6 +62,14 @@ impl Canvas for SvgCanvas {
         ));
     }
 
+    fn draw_dashed_line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64,
+                         thickness: f64, color: Color, dash_on: f64, dash_off: f64) {
+        self.elements.push(format!(
+            "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"{:.1}\" stroke-dasharray=\"{:.0},{:.0}\" stroke-linecap=\"round\"/>",
+            x1, y1, x2, y2, hex(color), thickness, dash_on, dash_off
+        ));
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_arc(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, angle_start: f64, angle_end: f64, thickness: f64, color: Color) {
         let start_rad = angle_start.to_radians();

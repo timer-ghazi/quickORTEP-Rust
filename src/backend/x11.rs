@@ -163,6 +163,24 @@ impl Canvas for X11Backend {
         }]);
     }
 
+    fn draw_dashed_line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64,
+                         thickness: f64, color: Color, dash_on: f64, dash_off: f64) {
+        self.set_color(color);
+        self.set_line_width(thickness.round().max(1.0) as u32);
+        let values = ChangeGCAux::new().line_style(LineStyle::ON_OFF_DASH);
+        let _ = self.conn.change_gc(self.gc, &values);
+        let _ = self.conn.set_dashes(self.gc, 0, &[
+            dash_on.round().max(1.0) as u8,
+            dash_off.round().max(1.0) as u8,
+        ]);
+        let _ = self.conn.poly_segment(self.pixmap, self.gc, &[Segment {
+            x1: x1 as i16, y1: y1 as i16, x2: x2 as i16, y2: y2 as i16,
+        }]);
+        // Reset to solid
+        let solid = ChangeGCAux::new().line_style(LineStyle::SOLID);
+        let _ = self.conn.change_gc(self.gc, &solid);
+    }
+
     fn draw_arc(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, angle_start: f64, angle_end: f64, thickness: f64, color: Color) {
         self.set_color(color);
         self.set_line_width(thickness.round().max(1.0) as u32);
