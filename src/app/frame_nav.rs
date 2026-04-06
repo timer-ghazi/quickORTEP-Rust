@@ -10,15 +10,6 @@ impl AppState {
         self.needs_redraw = true;
     }
 
-    #[allow(dead_code)]
-    pub(super) fn rebuild_molecule(&mut self) {
-        if let Err(e) = self.doc.rebuild_current() {
-            self.messages.error(&format!("Rebuild error: {}", e));
-            return;
-        }
-        self.refresh_snapshot();
-    }
-
     pub(super) fn reload_file(&mut self) {
         let result = match crate::parsers::load_file(&self.file_path) {
             Ok(r) => r,

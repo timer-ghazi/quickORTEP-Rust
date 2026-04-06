@@ -9,13 +9,13 @@ use crate::render::color::Color;
 /// X11 backend with double-buffered pixmap rendering.
 pub struct X11Backend {
     conn: x11rb::rust_connection::RustConnection,
-    screen_num: usize,
+    _screen_num: usize,
     window: Window,
     pixmap: Pixmap,
     gc: Gcontext,
     width: u32,
     height: u32,
-    depth: u8,
+    _depth: u8,
     font: Font,
     font_width: f64,
     font_height: f64,
@@ -78,8 +78,8 @@ impl X11Backend {
         conn.flush()?;
 
         Ok(Self {
-            conn, screen_num, window, pixmap, gc,
-            width, height, depth, font, font_width, font_height,
+            conn, _screen_num: screen_num, window, pixmap, gc,
+            width, height, _depth: depth, font, font_width, font_height,
         })
     }
 

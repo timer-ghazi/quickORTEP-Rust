@@ -34,8 +34,6 @@ pub(super) use crate::ui::hud;
 pub(super) use crate::ui::message::MessagePanel;
 pub(super) use crate::ui::selection::{self, HitResult, SelectionState};
 pub(super) use crate::render::grid;
-#[allow(unused_imports)]
-pub(super) use crate::render::axes;
 
 pub(super) use x11rb::protocol::xproto::*;
 pub(super) use x11rb::protocol::Event;
@@ -52,7 +50,6 @@ impl Default for ModeViewerState {
     }
 }
 
-#[allow(dead_code)]
 pub struct AppState {
     pub doc: crate::document::Document,
     pub snapshot: OrtepMolecule,
