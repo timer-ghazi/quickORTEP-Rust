@@ -14,6 +14,7 @@ pub fn render(
     let mut objects = Vec::new();
 
     for (i, atom) in molecule.atoms.iter().enumerate() {
+        if !atom.visible { continue; }
         let p = rot * Vector3::new(atom.x, atom.y, atom.z);
         let screen_x = p.x * view.scale + view.offset_x;
         let screen_y = p.y * view.scale + view.offset_y;
@@ -101,6 +102,7 @@ pub fn render(
         let vector_color = super::color::Color::new(255, 50, 50);
 
         for (i, atom) in molecule.atoms.iter().enumerate() {
+            if !atom.visible { continue; }
             if let Some(&(dx, dy, dz)) = molecule.vectors.get(i) {
                 let magnitude = (dx * dx + dy * dy + dz * dz).sqrt();
                 if magnitude < 0.001 { continue; }

@@ -69,6 +69,9 @@ impl SelectionState {
     pub fn bond_count(&self) -> usize { self.selected_bonds.len() }
 }
 
+/// Returns the topmost object at the given screen coordinates.
+/// Invisible atoms are never present in `zobjects` (the renderer skips them),
+/// so they are naturally excluded from hit-testing.
 pub fn hit_test(x: f64, y: f64, zobjects: &[ZObject], bond_tolerance: f64) -> Option<HitResult> {
     for obj in zobjects.iter().rev() {
         match obj {
