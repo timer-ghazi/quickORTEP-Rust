@@ -317,7 +317,15 @@ impl Parser for OrcaParser {
             return Err("No geometry blocks found in ORCA output".to_string());
         }
 
+        // Check for optimization convergence
+        let converged = lines.iter().any(|l| {
+            let t = l.trim();
+            t.contains("THE OPTIMIZATION HAS CONVERGED")
+                || t.contains("HURRAY")
+        });
+
         let mut metadata = TrajectoryMetadata::new("orca");
+        metadata.extra.insert("converged".to_string(), converged.to_string());
         let mut raw_frames = Vec::with_capacity(geometries.len());
 
         for (frame_idx, atoms) in geometries.iter().enumerate() {
@@ -450,5 +458,12 @@ mod tests {
         let cycles = vec![(1, 50), (2, 100), (3, 150)];
         let frame = determine_freq_frame(120, &cycles, 3);
         assert_eq!(frame, 1);
+    }
+
+    #[test]
+    fn test_orca_convergence_info() {
+        let result = OrcaParser.parse(&test_data_path("TSalA_min-HS--O-DLPNO-CCSD_T-QZVPPD.out")).unwrap();
+        let converged = result.metadata.extra.get("converged");
+        assert!(converged.is_some(), "Should have converged flag");
     }
 }

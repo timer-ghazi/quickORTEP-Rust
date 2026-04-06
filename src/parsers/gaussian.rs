@@ -296,8 +296,15 @@ impl Parser for GaussianParser {
             return Err("No geometry blocks found in Gaussian output".to_string());
         }
 
+        // Check for optimization convergence
+        let converged = lines.iter().any(|l| {
+            let t = l.trim();
+            t.contains("Optimization completed") || t.contains("Stationary point found")
+        });
+
         // Build raw XYZ frames and metadata.
         let mut metadata = TrajectoryMetadata::new("gaussian");
+        metadata.extra.insert("converged".to_string(), converged.to_string());
         let mut raw_frames = Vec::with_capacity(geometries.len());
 
         for (frame_idx, atoms) in geometries.iter().enumerate() {
@@ -482,5 +489,12 @@ mod tests {
         // Verify that parser correctly prefers Standard and parses all frames
         let result = GaussianParser.parse(&test_data_path("reg-zmt.log")).unwrap();
         assert!(result.raw_frames.len() > 0, "Should parse frames from reg-zmt.log");
+    }
+
+    #[test]
+    fn test_gaussian_convergence_detected() {
+        let result = GaussianParser.parse(&test_data_path("b3lyp-MeOON.log")).unwrap();
+        let converged = result.metadata.extra.get("converged");
+        assert!(converged.is_some(), "Should have converged flag");
     }
 }
