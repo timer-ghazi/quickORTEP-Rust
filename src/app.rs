@@ -135,6 +135,15 @@ impl AppState {
         })
     }
 
+    fn stop_trajectory_animation(&mut self) {
+        if self.animation.active && self.animation.kind == crate::animation::AnimationKind::Trajectory {
+            self.animation.stop();
+            if let Some(ref ctrl) = self.animation_control {
+                ctrl.stop();
+            }
+        }
+    }
+
     pub fn dispatch(&mut self, cmd: Command) {
         match cmd {
             Command::Rotate { axis, degrees } => {
@@ -187,19 +196,31 @@ impl AppState {
                 self.messages.info("Selection cleared");
                 self.needs_redraw = true;
             }
-            Command::NextFrame => self.go_to_frame(self.current_frame.saturating_add(1)),
-            Command::PrevFrame => self.go_to_frame(self.current_frame.saturating_sub(1)),
-            Command::FirstFrame => self.go_to_frame(0),
+            Command::NextFrame => {
+                self.stop_trajectory_animation();
+                self.go_to_frame(self.current_frame.saturating_add(1));
+            }
+            Command::PrevFrame => {
+                self.stop_trajectory_animation();
+                self.go_to_frame(self.current_frame.saturating_sub(1));
+            }
+            Command::FirstFrame => {
+                self.stop_trajectory_animation();
+                self.go_to_frame(0);
+            }
             Command::LastFrame => {
+                self.stop_trajectory_animation();
                 let last = self.trajectory.frame_count().saturating_sub(1);
                 self.go_to_frame(last);
             }
             Command::GoToMinEnergy => {
+                self.stop_trajectory_animation();
                 if let Some(idx) = self.trajectory.min_energy_frame() {
                     self.go_to_frame(idx);
                 }
             }
             Command::GoToMaxEnergy => {
+                self.stop_trajectory_animation();
                 if let Some(idx) = self.trajectory.max_energy_frame() {
                     self.go_to_frame(idx);
                 }
@@ -317,6 +338,21 @@ impl AppState {
                         self.mode_viewer.current_mode = (self.mode_viewer.current_mode + 1) % freq.mode_count();
                         self.update_vectors();
                         self.needs_redraw = true;
+                        if self.animation.active && self.animation.kind == crate::animation::AnimationKind::NormalMode {
+                            if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                                    if let Some(&(x, y, z)) = eq_pos.get(i) {
+                                        atom.x = x;
+                                        atom.y = y;
+                                        atom.z = z;
+                                    }
+                                }
+                            }
+                            self.animation.equilibrium_positions = Some(
+                                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+                            );
+                            self.animation.phase = 0.0;
+                        }
                     }
                 }
             }
@@ -330,6 +366,21 @@ impl AppState {
                         };
                         self.update_vectors();
                         self.needs_redraw = true;
+                        if self.animation.active && self.animation.kind == crate::animation::AnimationKind::NormalMode {
+                            if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                                for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                                    if let Some(&(x, y, z)) = eq_pos.get(i) {
+                                        atom.x = x;
+                                        atom.y = y;
+                                        atom.z = z;
+                                    }
+                                }
+                            }
+                            self.animation.equilibrium_positions = Some(
+                                self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+                            );
+                            self.animation.phase = 0.0;
+                        }
                     }
                 }
             }
