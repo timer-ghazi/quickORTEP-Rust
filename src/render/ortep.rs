@@ -37,6 +37,7 @@ pub struct OrtepAtom {
     pub index: usize,
     pub color: Color,
     pub covalent_radius: f64,
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +62,7 @@ impl OrtepMolecule {
                 index: i + 1,
                 color,
                 covalent_radius,
+                selected: false,
             }
         }).collect();
 
