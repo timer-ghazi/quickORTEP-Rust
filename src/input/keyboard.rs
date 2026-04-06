@@ -36,6 +36,7 @@ pub fn keysym_to_command(
     const XK_K_UPPER: u32 = 0x4b;
     const XK_L_UPPER: u32 = 0x4c;
     const XK_C: u32 = 0x63;
+    const XK_C_UPPER: u32 = 0x43;
     const XK_QUESTION: u32 = 0x3f;
     const XK_F_LOWER: u32 = 0x66;
     const XK_3: u32 = 0x33;
@@ -100,6 +101,7 @@ pub fn keysym_to_command(
         XK_Q | XK_ESCAPE => Some(Command::Quit),
 
         XK_C => Some(Command::ClearBondEdits),
+        XK_C_UPPER => Some(Command::CycleTheme),
         XK_QUESTION => Some(Command::ToggleHelp),
 
         XK_F_LOWER => Some(Command::ToggleFog),

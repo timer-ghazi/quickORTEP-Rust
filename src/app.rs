@@ -777,6 +777,7 @@ fn draw_help(canvas: &mut dyn Canvas) {
         ("                     # => toggle atom labels", c),
         ("  References:        g => toggle grid          a => toggle axes", c),
         ("  Fog Effects:       f => toggle fog           ( / ) => adjust fog density", c),
+        ("  Theme Cycling:     C => cycle themes (Sci-Fi/Light/Dark/Matrix/Print)", c),
         ("", c),
         ("TRAJECTORY & NORMAL MODES", c),
         ("  Frame Navigation:  [ / ] => prev/next frame  { / } => first/last frame", c),
