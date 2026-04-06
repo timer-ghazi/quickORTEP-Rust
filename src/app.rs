@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use crate::animation::{AnimationKind, AnimationState};
+use crate::app_message::AnimationControl;
 use crate::backend::x11::X11Backend;
 use crate::chem::bond_detection;
 use crate::chem::geometry;
@@ -67,6 +69,8 @@ pub struct AppState {
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
+    pub animation: AnimationState,
+    pub animation_control: Option<AnimationControl>,
 }
 
 impl AppState {
@@ -120,6 +124,8 @@ impl AppState {
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
+            animation: AnimationState::default(),
+            animation_control: None,
         })
     }
 
@@ -325,6 +331,77 @@ impl AppState {
                 self.mode_viewer.scale = (self.mode_viewer.scale + delta).clamp(0.2, 10.0);
                 self.update_vectors();
                 self.messages.info(&format!("Vector scale: {:.1}", self.mode_viewer.scale));
+                self.needs_redraw = true;
+            }
+            Command::ToggleTrajectoryAnimation => {
+                if self.animation.active && self.animation.kind == AnimationKind::Trajectory {
+                    self.animation.stop();
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.stop();
+                    }
+                    self.messages.info("Trajectory animation stopped");
+                } else {
+                    if self.trajectory.frame_count() <= 1 {
+                        self.messages.info("Need multiple frames for animation");
+                        return;
+                    }
+                    self.animation.stop();
+                    self.animation.active = true;
+                    self.animation.kind = AnimationKind::Trajectory;
+                    self.animation.direction = crate::animation::PlayDirection::Forward;
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.start();
+                    }
+                    self.messages.info("Trajectory animation started (Space to stop)");
+                }
+                self.needs_redraw = true;
+            }
+            Command::ToggleModeAnimation => {
+                if self.animation.active && self.animation.kind == AnimationKind::NormalMode {
+                    if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                        for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                            if let Some(&(x, y, z)) = eq_pos.get(i) {
+                                atom.x = x;
+                                atom.y = y;
+                                atom.z = z;
+                            }
+                        }
+                    }
+                    self.animation.stop();
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.stop();
+                    }
+                    self.messages.info("Mode animation stopped");
+                } else {
+                    if self.find_freq_data_frame().is_none() {
+                        self.messages.info("No frequency data available");
+                        return;
+                    }
+                    if !self.mode_viewer.visible {
+                        self.mode_viewer.visible = true;
+                        self.update_vectors();
+                    }
+                    self.animation.stop();
+                    self.animation.equilibrium_positions = Some(
+                        self.molecule.atoms.iter().map(|a| (a.x, a.y, a.z)).collect()
+                    );
+                    self.animation.active = true;
+                    self.animation.kind = AnimationKind::NormalMode;
+                    if let Some(ref ctrl) = self.animation_control {
+                        ctrl.start();
+                    }
+                    self.messages.info("Mode animation started (V to stop)");
+                }
+                self.needs_redraw = true;
+            }
+            Command::AnimationFaster => {
+                self.animation.speed_up();
+                self.messages.info(&format!("Animation speed: {:.1}x", self.animation.speed));
+                self.needs_redraw = true;
+            }
+            Command::AnimationSlower => {
+                self.animation.slow_down();
+                self.messages.info(&format!("Animation speed: {:.1}x", self.animation.speed));
                 self.needs_redraw = true;
             }
             Command::Quit | Command::Redraw => {}
@@ -647,6 +724,39 @@ impl AppState {
         } else if self.find_freq_data_frame().is_none() {
             self.messages.info("No frequency data available");
             self.mode_viewer.visible = false;
+        }
+    }
+
+    pub fn handle_animation_tick(&mut self) {
+        if !self.animation.active {
+            return;
+        }
+
+        match self.animation.kind {
+            AnimationKind::NormalMode => {
+                let amplitude = self.animation.advance_phase();
+                if let Some(ref eq_pos) = self.animation.equilibrium_positions {
+                    let displacements = &self.molecule.vectors;
+                    let scale = self.molecule.vector_scale;
+                    for (i, atom) in self.molecule.atoms.iter_mut().enumerate() {
+                        if let (Some(&(ex, ey, ez)), Some(&(dx, dy, dz))) =
+                            (eq_pos.get(i), displacements.get(i))
+                        {
+                            atom.x = ex + dx * scale * amplitude;
+                            atom.y = ey + dy * scale * amplitude;
+                            atom.z = ez + dz * scale * amplitude;
+                        }
+                    }
+                }
+                self.needs_redraw = true;
+            }
+            AnimationKind::Trajectory => {
+                if self.animation.advance_trajectory_tick() {
+                    let max_frame = self.trajectory.frame_count().saturating_sub(1);
+                    let next = self.animation.next_trajectory_frame(self.current_frame, max_frame);
+                    self.go_to_frame(next);
+                }
+            }
         }
     }
 
