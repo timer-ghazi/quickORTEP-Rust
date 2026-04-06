@@ -12,3 +12,5 @@ pub mod input;
 pub mod ui;
 #[allow(dead_code)]
 pub mod animation;
+#[allow(dead_code)]
+pub mod app_message;
