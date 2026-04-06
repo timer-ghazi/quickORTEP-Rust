@@ -188,6 +188,14 @@ impl Trajectory {
     pub fn clear_cache(&mut self) {
         self.cache.clear();
     }
+
+    /// Write a molecule back into the cache for a given frame index.
+    /// Ignores out-of-range indices silently.
+    pub fn update_frame(&mut self, index: usize, mol: Molecule) {
+        if index < self.raw_frames.len() {
+            self.cache.insert(index, mol);
+        }
+    }
 }
 
 /// Return the scale factor to convert from the given unit to Angstroms.
@@ -426,5 +434,24 @@ mod tests {
         let mol = traj.get_frame(0).unwrap();
         assert!((mol.atoms[0].z - 0.1173).abs() < 1e-4,
             "Angstrom coords should be unchanged: {}", mol.atoms[0].z);
+    }
+
+    #[test]
+    fn test_update_frame() {
+        let mut traj = load_test_trajectory("trajectory.xyz");
+        let mut mol = traj.get_frame_cloned(0).unwrap();
+        mol.atoms[0].x = 999.0;
+        traj.update_frame(0, mol);
+        let updated = traj.get_frame(0).unwrap();
+        assert!((updated.atoms[0].x - 999.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_update_frame_out_of_range() {
+        let mut traj = load_test_trajectory("water.xyz");
+        let mol = traj.get_frame_cloned(0).unwrap();
+        // Should not panic, just ignore
+        traj.update_frame(999, mol);
+        assert_eq!(traj.frame_count(), 1);
     }
 }
