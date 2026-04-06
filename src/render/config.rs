@@ -69,10 +69,13 @@ pub struct RenderConfig {
     pub messages_line_spacing: f64,
     pub messages_y_offset: f64,
 
-    // Graph
-    pub graph_width: f64,
-    pub graph_height: f64,
-    pub graph_margin: f64,
+    // Graph — thumbnail (minimal) dimensions
+    pub graph_thumb_width: f64,
+    pub graph_thumb_height: f64,
+    pub graph_thumb_margin: f64,
+    // Graph — full dimensions
+    pub graph_full_width: f64,
+    pub graph_full_height: f64,
 
     // Grid
     pub grid_major_spacing: f64,
@@ -152,7 +155,8 @@ impl RenderConfig {
             hud_x: 10.0, hud_y_offset: 75.0,
             messages_font_size: 12.0, messages_max: 3,
             messages_line_spacing: 15.0, messages_y_offset: 15.0,
-            graph_width: 200.0, graph_height: 100.0, graph_margin: 15.0,
+            graph_thumb_width: 150.0, graph_thumb_height: 80.0, graph_thumb_margin: 20.0,
+            graph_full_width: 500.0, graph_full_height: 300.0,
             grid_major_spacing: 1.0, grid_minor_divisions: 2,
             grid_major_thickness: 2.0, grid_minor_thickness: 1.0,
             axes_length: 2.0,
@@ -371,9 +375,11 @@ mod tests {
     #[test]
     fn test_default_graph() {
         let c = RenderConfig::default();
-        assert_eq!(c.graph_width, 200.0);
-        assert_eq!(c.graph_height, 100.0);
-        assert_eq!(c.graph_margin, 15.0);
+        assert_eq!(c.graph_thumb_width, 150.0);
+        assert_eq!(c.graph_thumb_height, 80.0);
+        assert_eq!(c.graph_thumb_margin, 20.0);
+        assert_eq!(c.graph_full_width, 500.0);
+        assert_eq!(c.graph_full_height, 300.0);
     }
 
     #[test]
