@@ -759,7 +759,8 @@ impl AppState {
     fn bond_length_atoms(&self) -> Option<(usize, usize)> {
         if self.selection.selected_atoms.len() == 2 {
             Some((self.selection.selected_atoms[0], self.selection.selected_atoms[1]))
-        } else if let Some(&(a1, a2)) = self.selection.selected_bonds.first() {
+        } else if self.selection.selected_bonds.len() == 1 {
+            let (a1, a2) = self.selection.selected_bonds[0];
             Some((a1, a2))
         } else {
             None
