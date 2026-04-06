@@ -1,5 +1,6 @@
 use super::canvas::Canvas;
 use super::color::Color;
+use super::config::RenderConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Effects3DMode {
@@ -28,13 +29,18 @@ impl Effects3DMode {
     }
 }
 
-pub fn draw_shadow(canvas: &mut dyn Canvas, cx: f64, cy: f64, radius: f64) {
-    canvas.draw_filled_circle(cx + 2.0, cy + 3.0, radius * 1.1, Color::new(40, 40, 40));
+pub fn draw_shadow(canvas: &mut dyn Canvas, cx: f64, cy: f64, radius: f64, config: &RenderConfig) {
+    canvas.draw_filled_circle(
+        cx + config.shadow_offset_x,
+        cy + config.shadow_offset_y,
+        radius * config.shadow_radius_factor,
+        Color::new(config.shadow_darkness, config.shadow_darkness, config.shadow_darkness),
+    );
 }
 
-pub fn draw_highlight(canvas: &mut dyn Canvas, cx: f64, cy: f64, radius: f64, atom_color: Color) {
-    let highlight_size = radius * 0.3;
-    let highlight_offset = radius * 0.4;
+pub fn draw_highlight(canvas: &mut dyn Canvas, cx: f64, cy: f64, radius: f64, atom_color: Color, config: &RenderConfig) {
+    let highlight_size = radius * config.highlight_size_ratio;
+    let highlight_offset = radius * config.highlight_offset_ratio;
     let hx = cx - highlight_offset * 0.7;
     let hy = cy - highlight_offset * 0.7;
 
@@ -43,9 +49,9 @@ pub fn draw_highlight(canvas: &mut dyn Canvas, cx: f64, cy: f64, radius: f64, at
         Color::WHITE
     } else {
         Color::new(
-            ((atom_color.r as f64 * 1.5).min(255.0)) as u8,
-            ((atom_color.g as f64 * 1.5).min(255.0)) as u8,
-            ((atom_color.b as f64 * 1.5).min(255.0)) as u8,
+            ((atom_color.r as f64 * config.highlight_brightness_factor).min(255.0)) as u8,
+            ((atom_color.g as f64 * config.highlight_brightness_factor).min(255.0)) as u8,
+            ((atom_color.b as f64 * config.highlight_brightness_factor).min(255.0)) as u8,
         )
     };
 

@@ -61,15 +61,29 @@ pub fn render(
             super::ortep::BondKind::Distance => config.distance_thickness,
         };
 
+        // Compute clip fractions in 3D world space so that the 2D projection
+        // of the clip point falls naturally inside the atom circle for angled bonds,
+        // producing the ORTEP "bonds enter atoms" visual via painter's algorithm.
+        let dist_3d = (p2 - p1).norm();
+        let r1_world = a1.covalent_radius * config.atom_scale;
+        let r2_world = a2.covalent_radius * config.atom_scale;
+        let clip_start = if dist_3d > 0.001 { (r1_world / dist_3d).min(0.49) } else { 0.0 };
+        let clip_end = if dist_3d > 0.001 { (1.0 - r2_world / dist_3d).max(0.51) } else { 1.0 };
+
+        // Scale taper by how perpendicular the bond is to the screen
+        let dz_abs = (p2.z - p1.z).abs();
+        let z_taper_scale = if dist_3d > 0.001 { (dz_abs / dist_3d).min(1.0) } else { 0.0 };
+
         let segments = super::bond_renderer::segment_bond(
             [sx1, sy1, p1.z],
             [sx2, sy2, p2.z],
-            a1.covalent_radius * config.atom_scale * view.scale,
-            a2.covalent_radius * config.atom_scale * view.scale,
+            clip_start,
+            clip_end,
             base_thickness * view.scale,
             config.segment_length * view.scale,
             config.min_taper,
             config.taper_range,
+            z_taper_scale,
             bond_color,
             (bond.atom1, bond.atom2),
             bond.kind == super::ortep::BondKind::Nci,
@@ -80,9 +94,9 @@ pub fn render(
 
     // Render displacement vectors as arrows
     if !molecule.vectors.is_empty() && molecule.vectors.len() == molecule.atoms.len() {
-        let arrow_length = 0.3 * view.scale;
-        let arrow_width_ratio = 0.6;
-        let shaft_thickness = (0.05 * view.scale).max(1.0);
+        let arrow_length = config.vector_arrowhead_length * view.scale;
+        let arrow_width_ratio = config.vector_arrowhead_width_ratio;
+        let shaft_thickness = (config.vector_thickness * view.scale).max(1.0);
         let vector_color = super::color::Color::new(255, 50, 50);
 
         for (i, atom) in molecule.atoms.iter().enumerate() {
@@ -152,7 +166,7 @@ pub fn draw_all(
             } => {
                 // Shadow (behind atom)
                 if effects.has_shadows() {
-                    super::effects::draw_shadow(canvas, *cx, *cy, *radius);
+                    super::effects::draw_shadow(canvas, *cx, *cy, *radius, config);
                 }
 
                 canvas.draw_filled_circle(*cx, *cy, *radius, *color);
@@ -169,7 +183,7 @@ pub fn draw_all(
 
                 // Highlight (on top of atom)
                 if effects.has_highlights() {
-                    super::effects::draw_highlight(canvas, *cx, *cy, *radius, *color);
+                    super::effects::draw_highlight(canvas, *cx, *cy, *radius, *color, config);
                 }
 
                 // Selection overlay

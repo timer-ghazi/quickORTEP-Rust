@@ -1,18 +1,18 @@
 use super::canvas::Canvas;
-use super::color::Color;
+use super::config::RenderConfig;
 use super::projection::ViewState;
 use nalgebra::Vector3;
 
-pub fn draw_axes(canvas: &mut dyn Canvas, view: &ViewState) {
+pub fn draw_axes(canvas: &mut dyn Canvas, view: &ViewState, config: &RenderConfig) {
     let rot = view.rotation_matrix();
-    let length = 2.0;
+    let length = config.axes_length;
     let thickness = 2.0;
 
     let origin = Vector3::new(0.0, 0.0, 0.0);
     let axes = [
-        (Vector3::new(length, 0.0, 0.0), Color::RED, "X"),
-        (Vector3::new(0.0, length, 0.0), Color::GREEN, "Y"),
-        (Vector3::new(0.0, 0.0, length), Color::BLUE, "Z"),
+        (Vector3::new(length, 0.0, 0.0), config.axes_x_color, "X"),
+        (Vector3::new(0.0, length, 0.0), config.axes_y_color, "Y"),
+        (Vector3::new(0.0, 0.0, length), config.axes_z_color, "Z"),
     ];
 
     let o = rot * origin;
