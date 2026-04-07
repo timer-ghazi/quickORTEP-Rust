@@ -1,4 +1,4 @@
-use nalgebra::Vector3;
+use nalgebra::{Rotation3, Unit, Vector3};
 
 use crate::chem::atom::Atom;
 
@@ -66,6 +66,30 @@ pub fn build_perpendicular_basis(u: &Vector3<f64>) -> (Vector3<f64>, Vector3<f64
     let v = u.cross(&seed).normalize();
     let w = u.cross(&v).normalize();
     (v, w)
+}
+
+// ---------------------------------------------------------------------------
+// Rigid-body transform
+// ---------------------------------------------------------------------------
+
+/// Apply a rigid-body transform (rotation about pivot, then translation) to
+/// every atom whose index appears in `fragment`.
+///
+/// For each atom: `p_new = rotation * (p - pivot) + pivot + translation`
+pub fn apply_rigid_transform(
+    atoms: &mut [Atom],
+    fragment: &[usize],
+    pivot: Vector3<f64>,
+    rotation: &Rotation3<f64>,
+    translation: &Vector3<f64>,
+) {
+    for &idx in fragment {
+        let p = Vector3::new(atoms[idx].x, atoms[idx].y, atoms[idx].z);
+        let p_new = rotation * (p - pivot) + pivot + translation;
+        atoms[idx].x = p_new.x;
+        atoms[idx].y = p_new.y;
+        atoms[idx].z = p_new.z;
+    }
 }
 
 impl BondManipState {
@@ -151,6 +175,19 @@ impl BondManipState {
         if self.bond_length > 1e-12 {
             self.bond_axis = diff.normalize();
         }
+    }
+
+    /// Rotate the manipulation plane vectors (v, w) around the bond axis by
+    /// `dphi` radians. This changes which plane the user drags in without
+    /// moving any atoms.
+    pub fn rotate_plane(&mut self, dphi: f64) {
+        let rot = Rotation3::from_axis_angle(
+            &Unit::new_normalize(self.bond_axis),
+            dphi,
+        );
+        self.plane_v = rot * self.plane_v;
+        self.plane_w = rot * self.plane_w;
+        self.plane_angle += dphi;
     }
 }
 
@@ -292,5 +329,97 @@ mod tests {
         state.refresh_bond(&atoms);
         assert!((state.bond_length - 3.0).abs() < EPS);
         assert!((state.bond_axis.x - 1.0).abs() < EPS);
+    }
+
+    // ----- Task 4 tests -----
+
+    #[test]
+    fn test_apply_rigid_rotation_90_z() {
+        // Rotate (1,0,0) by 90 deg around Z -> (0,1,0)
+        let mut atoms = vec![
+            Atom::new("H", 1.0, 0.0, 0.0),
+        ];
+        let pivot = Vector3::new(0.0, 0.0, 0.0);
+        let rot = Rotation3::from_axis_angle(
+            &Unit::new_normalize(Vector3::z()),
+            std::f64::consts::FRAC_PI_2,
+        );
+        let translation = Vector3::zeros();
+        apply_rigid_transform(&mut atoms, &[0], pivot, &rot, &translation);
+        assert!((atoms[0].x - 0.0).abs() < 1e-9, "x={}", atoms[0].x);
+        assert!((atoms[0].y - 1.0).abs() < 1e-9, "y={}", atoms[0].y);
+        assert!((atoms[0].z - 0.0).abs() < 1e-9, "z={}", atoms[0].z);
+    }
+
+    #[test]
+    fn test_apply_rigid_translation() {
+        let mut atoms = vec![
+            Atom::new("C", 1.0, 2.0, 3.0),
+            Atom::new("O", 4.0, 5.0, 6.0),
+        ];
+        let pivot = Vector3::zeros();
+        let rot = Rotation3::identity();
+        let t = Vector3::new(0.5, 0.0, 0.0);
+        // Only translate fragment [0]
+        apply_rigid_transform(&mut atoms, &[0], pivot, &rot, &t);
+        assert!((atoms[0].x - 1.5).abs() < EPS);
+        assert!((atoms[0].y - 2.0).abs() < EPS);
+        // Atom 1 unchanged
+        assert!((atoms[1].x - 4.0).abs() < EPS);
+    }
+
+    #[test]
+    fn test_rigid_transform_preserves_internal_distances() {
+        let mut atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("H", 1.0, 0.0, 0.0),
+            Atom::new("H", 0.0, 1.0, 0.0),
+        ];
+        let d01 = atoms[0].distance_to(&atoms[1]);
+        let d02 = atoms[0].distance_to(&atoms[2]);
+        let d12 = atoms[1].distance_to(&atoms[2]);
+
+        let pivot = Vector3::new(0.5, 0.5, 0.0);
+        let rot = Rotation3::from_axis_angle(
+            &Unit::new_normalize(Vector3::new(1.0, 1.0, 1.0)),
+            1.23,
+        );
+        let t = Vector3::new(0.3, -0.7, 0.1);
+        apply_rigid_transform(&mut atoms, &[0, 1, 2], pivot, &rot, &t);
+
+        assert!((atoms[0].distance_to(&atoms[1]) - d01).abs() < 1e-9);
+        assert!((atoms[0].distance_to(&atoms[2]) - d02).abs() < 1e-9);
+        assert!((atoms[1].distance_to(&atoms[2]) - d12).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_rotate_plane() {
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 1.0, 0.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1],
+            false,
+            0.0,
+        );
+        let v_before = state.plane_v;
+        let w_before = state.plane_w;
+
+        state.rotate_plane(std::f64::consts::FRAC_PI_4);
+
+        // v and w should have changed
+        assert!((state.plane_v - v_before).norm() > 1e-6);
+        assert!((state.plane_w - w_before).norm() > 1e-6);
+        // But they must still be perpendicular to bond_axis and to each other
+        assert!(state.plane_v.dot(&state.bond_axis).abs() < EPS);
+        assert!(state.plane_w.dot(&state.bond_axis).abs() < EPS);
+        assert!(state.plane_v.dot(&state.plane_w).abs() < EPS);
+        // And still unit vectors
+        assert!((state.plane_v.norm() - 1.0).abs() < EPS);
+        assert!((state.plane_w.norm() - 1.0).abs() < EPS);
     }
 }
