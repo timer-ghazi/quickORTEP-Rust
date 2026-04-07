@@ -75,47 +75,67 @@ impl AppState {
             }
         }
 
-        // HUD
-        let relative_energy_kcal = {
-            let energies = self.doc.trajectory.energy_trajectory(
-                crate::chem::trajectory::EnergyUnit::KcalPerMol,
+        // HUD — use manip HUD when in manipulation mode, normal HUD otherwise
+        if let Some(ref manip) = self.manip {
+            let snapshot = &self.snapshot;
+            let atom_symbols = |idx: usize| -> String {
+                if idx < snapshot.atoms.len() {
+                    format!("{}{}", snapshot.atoms[idx].symbol, snapshot.atoms[idx].index)
+                } else {
+                    format!("?{}", idx + 1)
+                }
+            };
+            bond_manip::draw_manip_hud(
+                canvas,
+                manip,
+                &self.doc.molecule.atoms,
+                &atom_symbols,
+                self.messages.len(),
+                self.config.hud_font_size,
+                self.config.hud_line_spacing,
+                self.config.hud_x,
             );
-            energies.get(self.doc.current_frame).copied().flatten()
-        };
-        let hud_info = hud::HudInfo {
-            frame: self.doc.current_frame,
-            total_frames: self.doc.trajectory.frame_count(),
-            atom_count: self.snapshot.atoms.len(),
-            bond_count: self.snapshot.bonds.len(),
-            scale: self.view.scale,
-            energy: self.doc.trajectory.energy(self.doc.current_frame),
-            relative_energy_kcal,
-            show_hydrogens: self.show_hydrogens,
-            show_axes: self.show_axes,
-            show_grid: self.show_grid,
-            effects_3d: self.effects_3d,
-            fog: &self.fog,
-            graph_mode: self.graph.mode,
-            selection: &self.selection,
-            mode_visible: self.mode_viewer.visible,
-            mode_index: self.mode_viewer.current_mode,
-            mode_scale: self.mode_viewer.scale,
-            freq_data: self.find_freq_data_frame(),
-            message_count: self.messages.len(),
-            animation_active: self.animation.active,
-            animation_kind: self.animation.kind,
-            animation_speed: self.animation.speed,
-            animation_direction: self.animation.direction,
-        };
-        hud::draw_hud(canvas, &hud_info, &self.config);
+        } else {
+            let relative_energy_kcal = {
+                let energies = self.doc.trajectory.energy_trajectory(
+                    crate::chem::trajectory::EnergyUnit::KcalPerMol,
+                );
+                energies.get(self.doc.current_frame).copied().flatten()
+            };
+            let hud_info = hud::HudInfo {
+                frame: self.doc.current_frame,
+                total_frames: self.doc.trajectory.frame_count(),
+                atom_count: self.snapshot.atoms.len(),
+                bond_count: self.snapshot.bonds.len(),
+                scale: self.view.scale,
+                energy: self.doc.trajectory.energy(self.doc.current_frame),
+                relative_energy_kcal,
+                show_hydrogens: self.show_hydrogens,
+                show_axes: self.show_axes,
+                show_grid: self.show_grid,
+                effects_3d: self.effects_3d,
+                fog: &self.fog,
+                graph_mode: self.graph.mode,
+                selection: &self.selection,
+                mode_visible: self.mode_viewer.visible,
+                mode_index: self.mode_viewer.current_mode,
+                mode_scale: self.mode_viewer.scale,
+                freq_data: self.find_freq_data_frame(),
+                message_count: self.messages.len(),
+                animation_active: self.animation.active,
+                animation_kind: self.animation.kind,
+                animation_speed: self.animation.speed,
+                animation_direction: self.animation.direction,
+            };
+            hud::draw_hud(canvas, &hud_info, &self.config);
+        }
 
         // Messages
         self.messages.draw(canvas, &self.config);
 
-        // Bond manipulation overlays (plane + readout)
+        // Bond manipulation plane overlay
         if let Some(ref manip) = self.manip {
             bond_manip::draw_manipulation_plane(canvas, manip, &self.doc.molecule.atoms, &self.view);
-            bond_manip::draw_readout(canvas, manip, &self.doc.molecule.atoms, &self.view);
         }
 
         // Graph
@@ -137,11 +157,6 @@ impl AppState {
         // Help overlay
         if self.show_help {
             draw_help(canvas);
-        }
-
-        // Bond manipulation status bar (drawn last, on top of everything)
-        if let Some(ref manip) = self.manip {
-            bond_manip::draw_status_bar(canvas, manip);
         }
 
         canvas.flush();

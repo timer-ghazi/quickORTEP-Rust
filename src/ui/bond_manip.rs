@@ -51,7 +51,9 @@ pub struct BondManipState {
     pub snap_enabled: bool,
     pub snap_threshold: f64,
     pub snapped: bool,
-    // confirming field removed — Enter applies directly, no y/n prompt
+    /// Nearest plane neighbor: (atom_index, deviation_degrees).
+    /// Updated during plane rotation.
+    pub nearest_plane: Option<(usize, f64)>,
 }
 
 // ---------------------------------------------------------------------------
@@ -149,6 +151,7 @@ impl BondManipState {
             snap_enabled,
             snap_threshold,
             snapped: false,
+            nearest_plane: None,
         }
     }
 
@@ -307,26 +310,31 @@ pub fn rotate_endpoint(
 // Snap-to-bonds logic
 // ---------------------------------------------------------------------------
 
+/// Info about the nearest neighbor-bond plane.
+pub struct NearestPlaneInfo {
+    pub snap_angle: f64,
+    pub deviation_deg: f64,
+    pub neighbor_atom: usize,
+}
+
 /// Find the nearest snap angle by examining neighbor bonds of both endpoints.
 ///
 /// For each neighbor (other than the bond's own endpoints), its direction
 /// is projected onto the plane perpendicular to the bond axis.  The angle
 /// of that projection in the (plane_v, plane_w) reference frame is a
-/// candidate snap angle.  Returns `Some(angle)` for the candidate that is
-/// closest to the current `plane_angle`, or `None` if no neighbors exist.
-pub fn find_snap_angle(
+/// candidate snap angle.  Returns the candidate closest to `plane_angle`.
+pub fn find_nearest_plane(
     state: &BondManipState,
     positions: &[(f64, f64, f64)],
     bond_matrix: &[Vec<f64>],
-) -> Option<f64> {
+) -> Option<NearestPlaneInfo> {
     let (ba, bb) = state.bond;
     let n = positions.len();
     let pa = Vector3::new(positions[ba].0, positions[ba].1, positions[ba].2);
     let pb = Vector3::new(positions[bb].0, positions[bb].1, positions[bb].2);
 
-    let mut best: Option<(f64, f64)> = None; // (snap_angle, diff)
+    let mut best: Option<(f64, f64, usize)> = None; // (snap_angle, diff, neighbor)
 
-    // Build reference basis once outside both loops.
     let (v0, w0) = build_perpendicular_basis(&state.bond_axis);
 
     let endpoints = [(ba, pa), (bb, pb)];
@@ -348,18 +356,14 @@ pub fn find_snap_angle(
             let nbr_pos = Vector3::new(positions[nbr].0, positions[nbr].1, positions[nbr].2);
             let dir = (nbr_pos - ep_pos).normalize();
 
-            // Project onto plane perp to bond axis
             let proj = dir - state.bond_axis * dir.dot(&state.bond_axis);
             if proj.norm() < 1e-12 {
-                continue; // Neighbor is colinear with bond axis
+                continue;
             }
             let proj_n = proj.normalize();
 
-            // Angle in the (v0, w0) reference frame.
-            // We use atan2 to get a full-circle angle.
             let snap_angle = proj_n.dot(&w0).atan2(proj_n.dot(&v0));
 
-            // Normalize difference to [-pi, pi]
             let diff = {
                 let d = state.plane_angle - snap_angle;
                 ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
@@ -369,12 +373,16 @@ pub fn find_snap_angle(
             };
 
             if best.is_none() || diff.abs() < best.unwrap().1 {
-                best = Some((snap_angle, diff.abs()));
+                best = Some((snap_angle, diff.abs(), nbr));
             }
         }
     }
 
-    best.map(|(angle, _)| angle)
+    best.map(|(snap_angle, diff, neighbor_atom)| NearestPlaneInfo {
+        snap_angle,
+        deviation_deg: diff.to_degrees(),
+        neighbor_atom,
+    })
 }
 
 impl BondManipState {
@@ -383,62 +391,30 @@ impl BondManipState {
     /// If snap is not enabled, sets `snapped = false` and returns.
     /// Otherwise, finds the nearest snap candidate and snaps if within
     /// threshold (in degrees).
-    pub fn try_snap(
+    /// Update nearest plane info, snap indicator, and optionally lock to snap.
+    pub fn update_plane_info(
         &mut self,
         positions: &[(f64, f64, f64)],
         bond_matrix: &[Vec<f64>],
+        lock_snap: bool,
     ) {
-        if !self.snap_enabled {
-            self.snapped = false;
-            return;
-        }
+        if let Some(info) = find_nearest_plane(self, positions, bond_matrix) {
+            self.nearest_plane = Some((info.neighbor_atom, info.deviation_deg));
+            let is_close = self.snap_enabled && info.deviation_deg < self.snap_threshold;
+            self.snapped = is_close;
 
-        if let Some(snap_angle) = find_snap_angle(self, positions, bond_matrix) {
-            // Compute angular difference in degrees
-            let diff = {
-                let d = self.plane_angle - snap_angle;
-                ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
-                    + 2.0 * std::f64::consts::PI)
-                    % (2.0 * std::f64::consts::PI)
-                    - std::f64::consts::PI
-            };
-            let diff_deg = diff.abs().to_degrees();
-
-            if diff_deg < self.snap_threshold {
-                // Rotate plane to snap angle
-                let dphi = -diff; // rotate by -diff to reach snap_angle
-                self.rotate_plane(dphi);
-                self.snapped = true;
-            } else {
-                self.snapped = false;
+            if lock_snap && is_close {
+                let diff = {
+                    let d = self.plane_angle - info.snap_angle;
+                    ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
+                        + 2.0 * std::f64::consts::PI)
+                        % (2.0 * std::f64::consts::PI)
+                        - std::f64::consts::PI
+                };
+                self.rotate_plane(-diff);
             }
         } else {
-            self.snapped = false;
-        }
-    }
-
-    /// Check if the plane is near a snap angle (visual indicator only).
-    /// Does NOT move the plane — just sets the `snapped` flag.
-    pub fn check_snap_proximity(
-        &mut self,
-        positions: &[(f64, f64, f64)],
-        bond_matrix: &[Vec<f64>],
-    ) {
-        if !self.snap_enabled {
-            self.snapped = false;
-            return;
-        }
-
-        if let Some(snap_angle) = find_snap_angle(self, positions, bond_matrix) {
-            let diff = {
-                let d = self.plane_angle - snap_angle;
-                ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
-                    + 2.0 * std::f64::consts::PI)
-                    % (2.0 * std::f64::consts::PI)
-                    - std::f64::consts::PI
-            };
-            self.snapped = diff.abs().to_degrees() < self.snap_threshold;
-        } else {
+            self.nearest_plane = None;
             self.snapped = false;
         }
     }
@@ -513,10 +489,9 @@ pub fn process_drag(
         GestureMode::RotatePlane => {
             let dphi = dy * sensitivity * 0.02;
             state.rotate_plane(dphi);
-            // Update snapped indicator (visual only, don't lock the plane)
             let positions: Vec<(f64, f64, f64)> = atoms.iter()
                 .map(|a| (a.x, a.y, a.z)).collect();
-            state.check_snap_proximity(&positions, bond_matrix);
+            state.update_plane_info(&positions, bond_matrix, false);
             DragResult::PlaneChanged
         }
         GestureMode::RotateEndpoint => {
@@ -542,21 +517,131 @@ pub fn process_drag(
 // ---------------------------------------------------------------------------
 
 /// Draw an orange status bar at the top of the window showing the current mode.
-pub fn draw_status_bar(canvas: &mut dyn Canvas, _state: &BondManipState) {
-    let (w, _h) = canvas.size();
-    let bar_h = 24.0;
-    let bg = Color::new(255, 107, 53);
-    let fg = Color::WHITE;
+/// Draw the manipulation-mode HUD (replaces normal HUD while in manip mode).
+/// Uses a warm amber tint and shows only edit-relevant information.
+pub fn draw_manip_hud(
+    canvas: &mut dyn Canvas,
+    state: &BondManipState,
+    atoms: &[Atom],
+    atom_symbols: &dyn Fn(usize) -> String,
+    message_count: usize,
+    font_size: f64,
+    line_height: f64,
+    hud_x: f64,
+) {
+    let (_w, h) = canvas.size();
+    let hud_color = Color::new(255, 190, 100); // warm amber for edit mode
+    let (a, b) = state.bond;
+    let sym_a = atom_symbols(a);
+    let sym_b = atom_symbols(b);
 
-    canvas.draw_filled_rect(0.0, 0.0, w as f64, bar_h, bg);
+    let mut lines: Vec<(String, Color)> = Vec::new();
 
-    let text = "BOND EDIT | Enter: apply  Esc: cancel  ?: help | L-drag: angle  R-drag: length";
+    // Header
+    lines.push((
+        "BOND EDIT MODE \u{2014} Enter: apply | Esc: cancel | ?: help".to_string(),
+        hud_color,
+    ));
 
-    let font_size = 13.0;
-    let (tw, th) = canvas.get_text_dimensions(text, font_size);
-    let tx = (w as f64 - tw) / 2.0;
-    let ty = (bar_h + th) / 2.0;
-    canvas.draw_text(tx, ty, text, fg, font_size);
+    // Bond info + gesture-specific readout
+    let bond_line = match state.gesture {
+        GestureMode::StretchBond => {
+            let orig_a = &state.coord_snapshot[a];
+            let orig_b = &state.coord_snapshot[b];
+            let orig_len = ((orig_b.0 - orig_a.0).powi(2)
+                + (orig_b.1 - orig_a.1).powi(2)
+                + (orig_b.2 - orig_a.2).powi(2))
+            .sqrt();
+            format!(
+                "Bond: {}\u{2014}{} ({:.3} A)  [was {:.3} A]",
+                sym_a, sym_b, state.bond_length, orig_len
+            )
+        }
+        GestureMode::RotateEndpoint => {
+            let orig_pa = &state.coord_snapshot[a];
+            let orig_pb = &state.coord_snapshot[b];
+            let orig_dir = Vector3::new(
+                orig_pb.0 - orig_pa.0,
+                orig_pb.1 - orig_pa.1,
+                orig_pb.2 - orig_pa.2,
+            )
+            .normalize();
+            let dot = orig_dir.dot(&state.bond_axis).clamp(-1.0, 1.0);
+            let angle_deg = dot.acos().to_degrees();
+            format!(
+                "Bond: {}\u{2014}{}  ({:.3} A)  angle: {:.1}\u{00b0}",
+                sym_a, sym_b, state.bond_length, angle_deg
+            )
+        }
+        GestureMode::TwistTorsion => {
+            let torsion_str = if let Some(sub_idx) = state.dragged_substituent {
+                let ep_idx = match state.dragged_side {
+                    Side::A => a,
+                    Side::B => b,
+                };
+                let ep = Vector3::new(atoms[ep_idx].x, atoms[ep_idx].y, atoms[ep_idx].z);
+                let sub = Vector3::new(atoms[sub_idx].x, atoms[sub_idx].y, atoms[sub_idx].z);
+                let sub_dir = (sub - ep).normalize();
+                let proj = sub_dir - state.bond_axis * sub_dir.dot(&state.bond_axis);
+                if proj.norm() > 1e-12 {
+                    let proj_n = proj.normalize();
+                    let dot = proj_n.dot(&state.plane_v).clamp(-1.0, 1.0);
+                    let angle_deg = dot.acos().to_degrees();
+                    let sym_sub = atom_symbols(sub_idx);
+                    format!("  torsion via {}: {:.1}\u{00b0}", sym_sub, angle_deg)
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            };
+            format!(
+                "Bond: {}\u{2014}{}  ({:.3} A){}",
+                sym_a, sym_b, state.bond_length, torsion_str
+            )
+        }
+        _ => {
+            format!("Bond: {}\u{2014}{}  ({:.3} A)", sym_a, sym_b, state.bond_length)
+        }
+    };
+    lines.push((bond_line, hud_color));
+
+    // Plane info
+    let plane_line = if let Some((nbr_idx, dev_deg)) = state.nearest_plane {
+        let sym_nbr = atom_symbols(nbr_idx);
+        if state.snapped {
+            format!("Plane: snapped to {}-{}-{}", sym_a, sym_b, sym_nbr)
+        } else {
+            format!(
+                "Plane: nearest {}-{}-{}, {:.1}\u{00b0} off",
+                sym_a, sym_b, sym_nbr, dev_deg
+            )
+        }
+    } else {
+        "Plane: no neighbor bonds".to_string()
+    };
+    lines.push((plane_line, hud_color));
+
+    // Fragment info
+    lines.push((
+        format!(
+            "Frag A: {} atoms | Frag B: {} atoms",
+            state.frag_a.len(),
+            state.frag_b.len()
+        ),
+        hud_color,
+    ));
+
+    // Draw from bottom up, like the normal HUD
+    let message_space = (message_count as f64 + 1.0) * line_height;
+    let hud_height = lines.len() as f64 * line_height;
+    let start_y = h as f64 - message_space - hud_height - 5.0;
+
+    let mut y = start_y;
+    for (text, color) in &lines {
+        canvas.draw_text(hud_x, y, text, *color, font_size);
+        y += line_height;
+    }
 }
 
 /// Draw a wireframe rectangle representing the manipulation plane.
@@ -614,90 +699,6 @@ pub fn draw_manipulation_plane(
     canvas.draw_line(p3.screen_x, p3.screen_y, p0.screen_x, p0.screen_y, t, draw_color);
 }
 
-/// Draw a numeric readout near the bond midpoint during active gestures.
-pub fn draw_readout(
-    canvas: &mut dyn Canvas,
-    state: &BondManipState,
-    atoms: &[Atom],
-    view: &ViewState,
-) {
-    let text = match state.gesture {
-        GestureMode::StretchBond => {
-            format!("{:.3} A", state.bond_length)
-        }
-        GestureMode::RotateEndpoint => {
-            // Angle between current and original bond direction
-            let orig_pa = &state.coord_snapshot[state.bond.0];
-            let orig_pb = &state.coord_snapshot[state.bond.1];
-            let orig_dir = Vector3::new(
-                orig_pb.0 - orig_pa.0,
-                orig_pb.1 - orig_pa.1,
-                orig_pb.2 - orig_pa.2,
-            ).normalize();
-            let cur_dir = state.bond_axis;
-            let dot = orig_dir.dot(&cur_dir).clamp(-1.0, 1.0);
-            let angle_deg = dot.acos().to_degrees();
-            format!("{:.1} deg", angle_deg)
-        }
-        GestureMode::TwistTorsion => {
-            // Angle between substituent direction and manipulation plane
-            if let Some(sub_idx) = state.dragged_substituent {
-                let endpoint_idx = match state.dragged_side {
-                    Side::A => state.bond.0,
-                    Side::B => state.bond.1,
-                };
-                let ep = Vector3::new(
-                    atoms[endpoint_idx].x,
-                    atoms[endpoint_idx].y,
-                    atoms[endpoint_idx].z,
-                );
-                let sub = Vector3::new(
-                    atoms[sub_idx].x,
-                    atoms[sub_idx].y,
-                    atoms[sub_idx].z,
-                );
-                let sub_dir = (sub - ep).normalize();
-                // Project onto plane perp to bond axis
-                let proj = sub_dir - state.bond_axis * sub_dir.dot(&state.bond_axis);
-                if proj.norm() > 1e-12 {
-                    let proj_n = proj.normalize();
-                    let dot = proj_n.dot(&state.plane_v).clamp(-1.0, 1.0);
-                    let angle_deg = dot.acos().to_degrees();
-                    format!("{:.1} deg", angle_deg)
-                } else {
-                    return;
-                }
-            } else {
-                return;
-            }
-        }
-        _ => return,
-    };
-
-    // Position: projected bond midpoint + offset
-    let pa = state.pos_a(atoms);
-    let pb = state.pos_b(atoms);
-    let mid = (pa + pb) * 0.5;
-    let pm = project_point(mid.x, mid.y, mid.z, view);
-
-    let font_size = 13.0;
-    let ox = 15.0;
-    let oy = -5.0;
-    let tx = pm.screen_x + ox;
-    let ty = pm.screen_y + oy;
-
-    // Dark background for contrast
-    let (tw, th) = canvas.get_text_dimensions(&text, font_size);
-    let pad = 3.0;
-    canvas.draw_filled_rect(
-        tx - pad,
-        ty - th - pad,
-        tw + 2.0 * pad,
-        th + 2.0 * pad,
-        Color::new(30, 30, 30),
-    );
-    canvas.draw_text(tx, ty, &text, Color::WHITE, font_size);
-}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -1139,10 +1140,9 @@ mod tests {
     // ----- Task 10 tests: snap logic -----
 
     #[test]
-    fn test_find_snap_angle_with_neighbors() {
+    fn test_find_nearest_plane_with_neighbors() {
         // Bond along X: atom 0 at origin, atom 1 at (2,0,0).
-        // Neighbor atom 2 at (0,1,0) is bonded to atom 0 — its projection
-        // onto the YZ plane gives a snap angle.
+        // Neighbor atom 2 at (0,1,0) is bonded to atom 0.
         let atoms = vec![
             Atom::new("C", 0.0, 0.0, 0.0),
             Atom::new("O", 2.0, 0.0, 0.0),
@@ -1162,12 +1162,13 @@ mod tests {
         bm[0][1] = 1.0; bm[1][0] = 1.0;
         bm[0][2] = 1.0; bm[2][0] = 1.0;
 
-        let snap = find_snap_angle(&state, &positions, &bm);
-        assert!(snap.is_some(), "should find a snap angle from neighbor");
+        let info = find_nearest_plane(&state, &positions, &bm);
+        assert!(info.is_some(), "should find nearest plane from neighbor");
+        assert_eq!(info.unwrap().neighbor_atom, 2);
     }
 
     #[test]
-    fn test_find_snap_angle_no_neighbors() {
+    fn test_find_nearest_plane_no_neighbors() {
         // Bond with no other neighbors — should return None.
         let atoms = vec![
             Atom::new("C", 0.0, 0.0, 0.0),
@@ -1185,12 +1186,12 @@ mod tests {
             .map(|a| (a.x, a.y, a.z)).collect();
         let bm = vec![vec![0.0; 2]; 2];
 
-        let snap = find_snap_angle(&state, &positions, &bm);
-        assert!(snap.is_none(), "no neighbors means no snap angle");
+        let info = find_nearest_plane(&state, &positions, &bm);
+        assert!(info.is_none(), "no neighbors means no nearest plane");
     }
 
     #[test]
-    fn test_try_snap_disabled() {
+    fn test_update_plane_info_disabled() {
         let atoms = vec![
             Atom::new("C", 0.0, 0.0, 0.0),
             Atom::new("O", 2.0, 0.0, 0.0),
@@ -1210,8 +1211,10 @@ mod tests {
         bm[0][1] = 1.0; bm[1][0] = 1.0;
         bm[0][2] = 1.0; bm[2][0] = 1.0;
 
-        state.try_snap(&positions, &bm);
+        state.update_plane_info(&positions, &bm, false);
         assert!(!state.snapped, "snap should not engage when disabled");
+        // nearest_plane should still be populated
+        assert!(state.nearest_plane.is_some());
     }
 
     #[test]
@@ -1239,10 +1242,9 @@ mod tests {
     }
 
     #[test]
-    fn test_try_snap_within_threshold() {
-        // Bond along X, neighbor at (0,1,0). The snap angle corresponds to the
-        // projection of this neighbor.  If we set plane_angle very close to
-        // that snap angle, try_snap should engage.
+    fn test_update_plane_info_within_threshold() {
+        // Bond along X, neighbor at (0,1,0). If we set plane_angle close to
+        // the snap angle, update_plane_info should set snapped = true.
         let atoms = vec![
             Atom::new("C", 0.0, 0.0, 0.0),
             Atom::new("O", 2.0, 0.0, 0.0),
@@ -1262,16 +1264,17 @@ mod tests {
         bm[0][1] = 1.0; bm[1][0] = 1.0;
         bm[0][2] = 1.0; bm[2][0] = 1.0;
 
-        // Find the snap angle first
-        let snap_angle = find_snap_angle(&state, &positions, &bm).unwrap();
+        // Find the nearest plane info
+        let info = find_nearest_plane(&state, &positions, &bm).unwrap();
 
         // Set plane_angle close to snap_angle (within threshold)
         let small_offset = 3.0_f64.to_radians(); // 3 degrees
-        // Reset plane to snap_angle + small_offset
-        let dphi = (snap_angle + small_offset) - state.plane_angle;
+        let dphi = (info.snap_angle + small_offset) - state.plane_angle;
         state.rotate_plane(dphi);
 
-        state.try_snap(&positions, &bm);
-        assert!(state.snapped, "should snap when within threshold");
+        state.update_plane_info(&positions, &bm, false);
+        assert!(state.snapped, "should indicate snap when within threshold");
+        assert!(state.nearest_plane.is_some());
+        assert_eq!(state.nearest_plane.unwrap().0, 2); // neighbor is atom 2
     }
 }

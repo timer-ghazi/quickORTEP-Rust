@@ -29,7 +29,7 @@ impl AppState {
                 return;
             }
         };
-        let state = BondManipState::new(
+        let mut state = BondManipState::new(
             (a, b),
             &self.doc.molecule.atoms,
             frag_a,
@@ -37,6 +37,10 @@ impl AppState {
             true,
             10.0,
         );
+        // Compute initial plane info
+        let positions: Vec<(f64, f64, f64)> = self.doc.molecule.atoms.iter()
+            .map(|a| (a.x, a.y, a.z)).collect();
+        state.update_plane_info(&positions, &self.doc.molecule.bond_matrix, false);
         self.manip = Some(state);
         self.messages.info("Bond manipulation mode \u{2014} drag atoms to edit geometry");
         self.needs_redraw = true;
