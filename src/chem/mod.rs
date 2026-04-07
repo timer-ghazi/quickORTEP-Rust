@@ -8,3 +8,4 @@ pub mod bond_detection;
 pub mod nci;
 pub mod orientation;
 pub mod normal_modes;
+pub mod cycle_detection;
