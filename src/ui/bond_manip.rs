@@ -568,9 +568,20 @@ pub fn draw_manip_hud(
             .normalize();
             let dot = orig_dir.dot(&state.bond_axis).clamp(-1.0, 1.0);
             let angle_deg = dot.acos().to_degrees();
+            // If snapped, show as NbrAtom-A-B angle
+            let angle_label = if let Some((nbr_idx, _)) = state.nearest_plane {
+                if state.snapped {
+                    let sym_nbr = atom_symbols(nbr_idx);
+                    format!("  angle {}-{}-{}: {:.1} deg", sym_nbr, sym_a, sym_b, angle_deg)
+                } else {
+                    format!("  angle: {:.1} deg", angle_deg)
+                }
+            } else {
+                format!("  angle: {:.1} deg", angle_deg)
+            };
             format!(
-                "{}-{}: {:.3} A  angle: {:.1} deg",
-                sym_a, sym_b, state.bond_length, angle_deg
+                "{}-{}: {:.3} A{}",
+                sym_a, sym_b, state.bond_length, angle_label
             )
         }
         GestureMode::TwistTorsion => {
@@ -579,8 +590,7 @@ pub fn draw_manip_hud(
                     Side::A => a,
                     Side::B => b,
                 };
-                let sym_ep = atom_symbols(ep_idx);
-                let sym_other = if ep_idx == a { &sym_b } else { &sym_a };
+                let other_ep = if ep_idx == a { b } else { a };
                 let ep = Vector3::new(atoms[ep_idx].x, atoms[ep_idx].y, atoms[ep_idx].z);
                 let sub = Vector3::new(atoms[sub_idx].x, atoms[sub_idx].y, atoms[sub_idx].z);
                 let sub_dir = (sub - ep).normalize();
@@ -590,8 +600,22 @@ pub fn draw_manip_hud(
                     let dot = proj_n.dot(&state.plane_v).clamp(-1.0, 1.0);
                     let angle_deg = dot.acos().to_degrees();
                     let sym_sub = atom_symbols(sub_idx);
-                    format!("  torsion {}-{}-{}: {:.1} deg",
-                        sym_sub, sym_ep, sym_other, angle_deg)
+                    let sym_ep = atom_symbols(ep_idx);
+                    let sym_other = atom_symbols(other_ep);
+                    // If snapped, show full 4-atom dihedral: Sub-Ep-OtherEp-Nbr
+                    if let Some((nbr_idx, _)) = state.nearest_plane {
+                        if state.snapped {
+                            let sym_nbr = atom_symbols(nbr_idx);
+                            format!("  dihedral {}-{}-{}-{}: {:.1} deg",
+                                sym_sub, sym_ep, sym_other, sym_nbr, angle_deg)
+                        } else {
+                            format!("  torsion {}-{}-{}: {:.1} deg",
+                                sym_sub, sym_ep, sym_other, angle_deg)
+                        }
+                    } else {
+                        format!("  torsion {}-{}-{}: {:.1} deg",
+                            sym_sub, sym_ep, sym_other, angle_deg)
+                    }
                 } else {
                     String::new()
                 }
