@@ -117,8 +117,11 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     if app.manip.is_some() {
                         if let Some(ref mut manip) = app.manip {
                             manip.gesture = bond_manip::GestureMode::None;
+                            manip.dragged_substituent = None;
                         }
                         mouse_state.dragging = false;
+                        mouse_state.moved = false;
+                        app.needs_redraw = true;
                     } else {
                         if let Some(cmd) = mouse::handle_button_release(&mut mouse_state) {
                             app.dispatch(cmd);

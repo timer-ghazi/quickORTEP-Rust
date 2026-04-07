@@ -416,6 +416,32 @@ impl BondManipState {
             self.snapped = false;
         }
     }
+
+    /// Check if the plane is near a snap angle (visual indicator only).
+    /// Does NOT move the plane — just sets the `snapped` flag.
+    pub fn check_snap_proximity(
+        &mut self,
+        positions: &[(f64, f64, f64)],
+        bond_matrix: &[Vec<f64>],
+    ) {
+        if !self.snap_enabled {
+            self.snapped = false;
+            return;
+        }
+
+        if let Some(snap_angle) = find_snap_angle(self, positions, bond_matrix) {
+            let diff = {
+                let d = self.plane_angle - snap_angle;
+                ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
+                    + 2.0 * std::f64::consts::PI)
+                    % (2.0 * std::f64::consts::PI)
+                    - std::f64::consts::PI
+            };
+            self.snapped = diff.abs().to_degrees() < self.snap_threshold;
+        } else {
+            self.snapped = false;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -487,9 +513,10 @@ pub fn process_drag(
         GestureMode::RotatePlane => {
             let dphi = dy * sensitivity * 0.02;
             state.rotate_plane(dphi);
+            // Update snapped indicator (visual only, don't lock the plane)
             let positions: Vec<(f64, f64, f64)> = atoms.iter()
                 .map(|a| (a.x, a.y, a.z)).collect();
-            state.try_snap(&positions, bond_matrix);
+            state.check_snap_proximity(&positions, bond_matrix);
             DragResult::PlaneChanged
         }
         GestureMode::RotateEndpoint => {
@@ -563,17 +590,22 @@ pub fn draw_manipulation_plane(
     let p2 = project_point(c2.x, c2.y, c2.z, view);
     let p3 = project_point(c3.x, c3.y, c3.z, view);
 
-    let color = if state.snapped {
-        Color::new(255, 255, 0)
-    } else {
-        Color::new(80, 140, 255)
-    };
-
-    // Thicker, brighter lines while actively rotating the plane
+    // Plane color: yellow when near a snap angle, blue otherwise.
+    // Thicker lines while actively rotating.
     let (t, draw_color) = if state.gesture == GestureMode::RotatePlane {
-        (3.0, Color::new(140, 200, 255)) // brighter cyan, thicker
+        let c = if state.snapped {
+            Color::new(255, 255, 0)   // yellow — near snap angle
+        } else {
+            Color::new(140, 200, 255) // bright cyan — actively rotating
+        };
+        (3.0, c)
     } else {
-        (1.5, color)
+        let c = if state.snapped {
+            Color::new(255, 255, 0)   // yellow — snapped
+        } else {
+            Color::new(80, 140, 255)  // blue — idle
+        };
+        (1.5, c)
     };
 
     canvas.draw_line(p0.screen_x, p0.screen_y, p1.screen_x, p1.screen_y, t, draw_color);
