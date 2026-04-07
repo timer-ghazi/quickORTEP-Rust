@@ -133,7 +133,7 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
 
                         // Take manip out to work around borrow checker
                         let mut manip = app.manip.take().unwrap();
-                        let changed = bond_manip::process_drag(
+                        let result = bond_manip::process_drag(
                             &mut app.doc.molecule.atoms,
                             &mut manip,
                             dx, dy,
@@ -142,9 +142,15 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                         );
                         app.manip = Some(manip);
 
-                        if changed {
-                            app.refresh_snapshot();
-                            app.needs_redraw = true;
+                        match result {
+                            bond_manip::DragResult::AtomsChanged => {
+                                app.refresh_snapshot();
+                                app.needs_redraw = true;
+                            }
+                            bond_manip::DragResult::PlaneChanged => {
+                                app.needs_redraw = true;
+                            }
+                            bond_manip::DragResult::NoChange => {}
                         }
                     } else {
                         if let Some(cmd) = mouse::handle_motion(

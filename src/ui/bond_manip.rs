@@ -24,6 +24,13 @@ pub enum Side {
     B,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DragResult {
+    NoChange,
+    PlaneChanged,
+    AtomsChanged,
+}
+
 // ---------------------------------------------------------------------------
 // BondManipState
 // ---------------------------------------------------------------------------
@@ -169,14 +176,25 @@ impl BondManipState {
         Vector3::new(b.x, b.y, b.z)
     }
 
-    /// Recompute bond_axis and bond_length from current atom positions.
+    /// Recompute bond_axis and bond_length from current atom positions,
+    /// and re-orthogonalize the plane basis vectors against the new axis.
     pub fn refresh_bond(&mut self, atoms: &[Atom]) {
         let pa = self.pos_a(atoms);
         let pb = self.pos_b(atoms);
         let diff = pb - pa;
         self.bond_length = diff.norm();
-        if self.bond_length > 1e-12 {
-            self.bond_axis = diff.normalize();
+        if self.bond_length > 1e-10 {
+            self.bond_axis = diff / self.bond_length;
+            // Re-orthogonalize plane basis against new axis
+            let proj = self.plane_v - self.bond_axis * self.plane_v.dot(&self.bond_axis);
+            if proj.norm() > 1e-10 {
+                self.plane_v = proj.normalize();
+                self.plane_w = self.bond_axis.cross(&self.plane_v).normalize();
+            } else {
+                let (v, w) = build_perpendicular_basis(&self.bond_axis);
+                self.plane_v = v;
+                self.plane_w = w;
+            }
         }
     }
 
@@ -258,8 +276,8 @@ pub fn twist_torsion(
 /// Rotate one fragment in the manipulation plane (around `plane_w` axis)
 /// by `dangle` radians.
 ///
-/// The pivot is the bond endpoint of the *moved* side, so the bond length
-/// is preserved — the other endpoint orbits at a fixed radius.
+/// The pivot is the opposite endpoint, so the bond length is preserved
+/// while the chosen fragment's endpoint sweeps an arc.
 pub fn rotate_endpoint(
     atoms: &mut [Atom],
     state: &mut BondManipState,
@@ -309,6 +327,9 @@ pub fn find_snap_angle(
 
     let mut best: Option<(f64, f64)> = None; // (snap_angle, diff)
 
+    // Build reference basis once outside both loops.
+    let (v0, w0) = build_perpendicular_basis(&state.bond_axis);
+
     let endpoints = [(ba, pa), (bb, pb)];
     for &(ep_idx, ep_pos) in &endpoints {
         if ep_idx >= bond_matrix.len() {
@@ -335,10 +356,8 @@ pub fn find_snap_angle(
             }
             let proj_n = proj.normalize();
 
-            // Angle in the (plane_v_ref, plane_w_ref) frame where plane_v_ref
-            // and plane_w_ref are the *initial* basis vectors.
+            // Angle in the (v0, w0) reference frame.
             // We use atan2 to get a full-circle angle.
-            let (v0, w0) = build_perpendicular_basis(&state.bond_axis);
             let snap_angle = proj_n.dot(&w0).atan2(proj_n.dot(&v0));
 
             // Normalize difference to [-pi, pi]
@@ -455,7 +474,7 @@ pub fn classify_gesture(
     }
 }
 
-/// Process a drag event in manipulation mode. Returns `true` if atoms changed.
+/// Process a drag event in manipulation mode. Returns what changed.
 pub fn process_drag(
     atoms: &mut [Atom],
     state: &mut BondManipState,
@@ -463,33 +482,31 @@ pub fn process_drag(
     dy: f64,
     sensitivity: f64,
     bond_matrix: &[Vec<f64>],
-) -> bool {
+) -> DragResult {
     match state.gesture {
-        GestureMode::None => false,
+        GestureMode::None => DragResult::NoChange,
         GestureMode::RotatePlane => {
             let dphi = dy * sensitivity * 0.02;
             state.rotate_plane(dphi);
             let positions: Vec<(f64, f64, f64)> = atoms.iter()
                 .map(|a| (a.x, a.y, a.z)).collect();
             state.try_snap(&positions, bond_matrix);
-            true
+            DragResult::PlaneChanged
         }
         GestureMode::RotateEndpoint => {
             let dangle = dx * sensitivity * 0.02;
             rotate_endpoint(atoms, state, state.dragged_side, dangle);
-            state.refresh_bond(atoms);
-            true
+            DragResult::AtomsChanged
         }
         GestureMode::StretchBond => {
             let delta = dx * sensitivity * 0.01;
             stretch_bond(atoms, state, state.dragged_side, delta);
-            state.refresh_bond(atoms);
-            true
+            DragResult::AtomsChanged
         }
         GestureMode::TwistTorsion => {
             let dtheta = dx * sensitivity * 0.02;
             twist_torsion(atoms, state, state.dragged_side, dtheta);
-            true
+            DragResult::AtomsChanged
         }
     }
 }
@@ -1162,6 +1179,30 @@ mod tests {
 
         state.try_snap(&positions, &bm);
         assert!(!state.snapped, "snap should not engage when disabled");
+    }
+
+    #[test]
+    fn test_refresh_bond_reorthogonalizes_plane() {
+        let mut atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 1.0, 0.0, 0.0),
+            Atom::new("H", 2.0, 0.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1, 2],
+            false,
+            10.0,
+        );
+        // Rotate endpoint by 45 degrees
+        rotate_endpoint(&mut atoms, &mut state, Side::B, std::f64::consts::FRAC_PI_4);
+        state.refresh_bond(&atoms);
+        // plane_v and plane_w should still be perpendicular to the new bond_axis
+        assert!(state.bond_axis.dot(&state.plane_v).abs() < 1e-8);
+        assert!(state.bond_axis.dot(&state.plane_w).abs() < 1e-8);
+        assert!(state.plane_v.dot(&state.plane_w).abs() < 1e-8);
     }
 
     #[test]

@@ -11,26 +11,28 @@ impl AppState {
 
         let mut zobjects = molecule_renderer::render(&self.snapshot, &self.view, &self.config);
 
-        // Fragment dimming in bond manipulation mode
+        // Fragment dimming in bond manipulation mode (only during active gesture)
         if let Some(ref manip) = self.manip {
-            let fixed_fragment = match manip.dragged_side {
-                bond_manip::Side::B => &manip.frag_a,
-                bond_manip::Side::A => &manip.frag_b,
-            };
-            for obj in &mut zobjects {
-                match obj {
-                    ZObject::Atom { atom_index, color, border_color, .. } => {
-                        if fixed_fragment.contains(atom_index) {
-                            *color = color.dim(0.5);
-                            *border_color = border_color.dim(0.5);
+            if manip.gesture != bond_manip::GestureMode::None {
+                let fixed_fragment = match manip.dragged_side {
+                    bond_manip::Side::B => &manip.frag_a,
+                    bond_manip::Side::A => &manip.frag_b,
+                };
+                for obj in &mut zobjects {
+                    match obj {
+                        ZObject::Atom { atom_index, color, border_color, .. } => {
+                            if fixed_fragment.contains(atom_index) {
+                                *color = color.dim(0.5);
+                                *border_color = border_color.dim(0.5);
+                            }
                         }
-                    }
-                    ZObject::Segment { bond_id, color, .. } => {
-                        if fixed_fragment.contains(&bond_id.0) && fixed_fragment.contains(&bond_id.1) {
-                            *color = color.dim(0.5);
+                        ZObject::Segment { bond_id, color, .. } => {
+                            if fixed_fragment.contains(&bond_id.0) && fixed_fragment.contains(&bond_id.1) {
+                                *color = color.dim(0.5);
+                            }
                         }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
         }
