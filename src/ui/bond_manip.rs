@@ -51,9 +51,9 @@ pub struct BondManipState {
     pub snap_enabled: bool,
     pub snap_threshold: f64,
     pub snapped: bool,
-    /// Nearest plane neighbor: (atom_index, deviation_degrees).
-    /// Updated during plane rotation.
-    pub nearest_plane: Option<(usize, f64)>,
+    /// Nearest snap plane: (label_atom_indices, deviation_degrees).
+    /// One atom for direct neighbor planes, two for bisectors.
+    pub nearest_plane: Option<(Vec<usize>, f64)>,
 }
 
 // ---------------------------------------------------------------------------
@@ -310,19 +310,28 @@ pub fn rotate_endpoint(
 // Snap-to-bonds logic
 // ---------------------------------------------------------------------------
 
-/// Info about the nearest neighbor-bond plane.
+/// Info about the nearest snap plane.
 pub struct NearestPlaneInfo {
     pub snap_angle: f64,
     pub deviation_deg: f64,
-    pub neighbor_atom: usize,
+    /// For a direct neighbor plane: one atom. For a bisector: two atoms.
+    pub label_atoms: Vec<usize>,
 }
 
-/// Find the nearest snap angle by examining neighbor bonds of both endpoints.
+/// Normalize an angle difference to [-pi, pi].
+fn angle_diff(a: f64, b: f64) -> f64 {
+    let d = a - b;
+    ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
+        + 2.0 * std::f64::consts::PI)
+        % (2.0 * std::f64::consts::PI)
+        - std::f64::consts::PI
+}
+
+/// Find the nearest snap plane by examining neighbor bonds of both endpoints.
 ///
-/// For each neighbor (other than the bond's own endpoints), its direction
-/// is projected onto the plane perpendicular to the bond axis.  The angle
-/// of that projection in the (plane_v, plane_w) reference frame is a
-/// candidate snap angle.  Returns the candidate closest to `plane_angle`.
+/// Candidates include:
+/// - Direct neighbor-bond planes (each neighbor defines a plane with the bond axis)
+/// - Bisector planes (midpoint between each pair of neighbors at the same endpoint)
 pub fn find_nearest_plane(
     state: &BondManipState,
     positions: &[(f64, f64, f64)],
@@ -333,55 +342,65 @@ pub fn find_nearest_plane(
     let pa = Vector3::new(positions[ba].0, positions[ba].1, positions[ba].2);
     let pb = Vector3::new(positions[bb].0, positions[bb].1, positions[bb].2);
 
-    let mut best: Option<(f64, f64, usize)> = None; // (snap_angle, diff, neighbor)
-
     let (v0, w0) = build_perpendicular_basis(&state.bond_axis);
+
+    // Collect (snap_angle, label_atoms) candidates
+    let mut candidates: Vec<(f64, Vec<usize>)> = Vec::new();
 
     let endpoints = [(ba, pa), (bb, pb)];
     for &(ep_idx, ep_pos) in &endpoints {
         if ep_idx >= bond_matrix.len() {
             continue;
         }
+
+        // Collect projected angles for each neighbor of this endpoint
+        let mut nbr_angles: Vec<(usize, f64)> = Vec::new(); // (atom_idx, angle)
+
         for nbr in 0..n {
-            if nbr == ba || nbr == bb {
-                continue;
-            }
-            if nbr >= bond_matrix[ep_idx].len() {
-                continue;
-            }
-            if bond_matrix[ep_idx][nbr] <= 0.0 {
-                continue;
-            }
+            if nbr == ba || nbr == bb { continue; }
+            if nbr >= bond_matrix[ep_idx].len() { continue; }
+            if bond_matrix[ep_idx][nbr] <= 0.0 { continue; }
 
             let nbr_pos = Vector3::new(positions[nbr].0, positions[nbr].1, positions[nbr].2);
             let dir = (nbr_pos - ep_pos).normalize();
 
             let proj = dir - state.bond_axis * dir.dot(&state.bond_axis);
-            if proj.norm() < 1e-12 {
-                continue;
-            }
+            if proj.norm() < 1e-12 { continue; }
             let proj_n = proj.normalize();
 
-            let snap_angle = proj_n.dot(&w0).atan2(proj_n.dot(&v0));
+            let angle = proj_n.dot(&w0).atan2(proj_n.dot(&v0));
+            nbr_angles.push((nbr, angle));
 
-            let diff = {
-                let d = state.plane_angle - snap_angle;
-                ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
-                    + 2.0 * std::f64::consts::PI)
-                    % (2.0 * std::f64::consts::PI)
-                    - std::f64::consts::PI
-            };
+            // Direct neighbor plane candidate
+            candidates.push((angle, vec![nbr]));
+        }
 
-            if best.is_none() || diff.abs() < best.unwrap().1 {
-                best = Some((snap_angle, diff.abs(), nbr));
+        // Bisector candidates: for each pair of neighbors at this endpoint
+        for i in 0..nbr_angles.len() {
+            for j in (i + 1)..nbr_angles.len() {
+                let (nbr_i, angle_i) = nbr_angles[i];
+                let (nbr_j, angle_j) = nbr_angles[j];
+                // Bisector = average of the two angles (handling wraparound)
+                let diff = angle_diff(angle_j, angle_i);
+                let bisector = angle_i + diff / 2.0;
+                candidates.push((bisector, vec![nbr_i, nbr_j]));
             }
         }
     }
 
-    best.map(|(snap_angle, diff, neighbor_atom)| NearestPlaneInfo {
+    // Find the candidate closest to current plane_angle
+    let mut best: Option<(f64, f64, Vec<usize>)> = None;
+    for (snap_angle, label_atoms) in candidates {
+        let diff = angle_diff(state.plane_angle, snap_angle).abs();
+        if best.is_none() || diff < best.as_ref().unwrap().1 {
+            best = Some((snap_angle, diff, label_atoms));
+        }
+    }
+
+    best.map(|(snap_angle, diff, label_atoms)| NearestPlaneInfo {
         snap_angle,
         deviation_deg: diff.to_degrees(),
-        neighbor_atom,
+        label_atoms,
     })
 }
 
@@ -399,7 +418,7 @@ impl BondManipState {
         lock_snap: bool,
     ) {
         if let Some(info) = find_nearest_plane(self, positions, bond_matrix) {
-            self.nearest_plane = Some((info.neighbor_atom, info.deviation_deg));
+            self.nearest_plane = Some((info.label_atoms.clone(), info.deviation_deg));
             let is_close = self.snap_enabled && info.deviation_deg < self.snap_threshold;
             self.snapped = is_close;
 
@@ -568,11 +587,16 @@ pub fn draw_manip_hud(
             .normalize();
             let dot = orig_dir.dot(&state.bond_axis).clamp(-1.0, 1.0);
             let angle_deg = dot.acos().to_degrees();
-            // If snapped, show as NbrAtom-A-B angle
-            let angle_label = if let Some((nbr_idx, _)) = state.nearest_plane {
-                if state.snapped {
-                    let sym_nbr = atom_symbols(nbr_idx);
+            // If snapped, show angle with atom labels
+            let angle_label = if let Some((ref nbr_atoms, _)) = state.nearest_plane {
+                if state.snapped && nbr_atoms.len() == 1 {
+                    let sym_nbr = atom_symbols(nbr_atoms[0]);
                     format!("  angle {}-{}-{}: {:.1} deg", sym_nbr, sym_a, sym_b, angle_deg)
+                } else if state.snapped && nbr_atoms.len() == 2 {
+                    // Bisector plane — show both neighbors
+                    let sym_n1 = atom_symbols(nbr_atoms[0]);
+                    let sym_n2 = atom_symbols(nbr_atoms[1]);
+                    format!("  angle bisec({},{})-{}-{}: {:.1} deg", sym_n1, sym_n2, sym_a, sym_b, angle_deg)
                 } else {
                     format!("  angle: {:.1} deg", angle_deg)
                 }
@@ -602,12 +626,17 @@ pub fn draw_manip_hud(
                     let sym_sub = atom_symbols(sub_idx);
                     let sym_ep = atom_symbols(ep_idx);
                     let sym_other = atom_symbols(other_ep);
-                    // If snapped, show full 4-atom dihedral: Sub-Ep-OtherEp-Nbr
-                    if let Some((nbr_idx, _)) = state.nearest_plane {
-                        if state.snapped {
-                            let sym_nbr = atom_symbols(nbr_idx);
+                    // If snapped, show full dihedral with reference atom(s)
+                    if let Some((ref nbr_atoms, _)) = state.nearest_plane {
+                        if state.snapped && nbr_atoms.len() == 1 {
+                            let sym_nbr = atom_symbols(nbr_atoms[0]);
                             format!("  dihedral {}-{}-{}-{}: {:.1} deg",
                                 sym_sub, sym_ep, sym_other, sym_nbr, angle_deg)
+                        } else if state.snapped && nbr_atoms.len() == 2 {
+                            let sym_n1 = atom_symbols(nbr_atoms[0]);
+                            let sym_n2 = atom_symbols(nbr_atoms[1]);
+                            format!("  dihedral {}-{}-{}-bisec({},{}): {:.1} deg",
+                                sym_sub, sym_ep, sym_other, sym_n1, sym_n2, angle_deg)
                         } else {
                             format!("  torsion {}-{}-{}: {:.1} deg",
                                 sym_sub, sym_ep, sym_other, angle_deg)
@@ -633,15 +662,21 @@ pub fn draw_manip_hud(
     };
     lines.push((bond_line, hud_color));
 
-    // Plane info with 3-atom identification
-    let plane_line = if let Some((nbr_idx, dev_deg)) = state.nearest_plane {
-        let sym_nbr = atom_symbols(nbr_idx);
+    // Plane info with atom identification
+    let plane_line = if let Some((ref nbr_atoms, dev_deg)) = state.nearest_plane {
+        let nbr_label = if nbr_atoms.len() == 1 {
+            atom_symbols(nbr_atoms[0])
+        } else if nbr_atoms.len() == 2 {
+            format!("bisec({},{})", atom_symbols(nbr_atoms[0]), atom_symbols(nbr_atoms[1]))
+        } else {
+            "?".to_string()
+        };
         if state.snapped {
-            format!("Plane: snapped to {}-{}-{}", sym_a, sym_b, sym_nbr)
+            format!("Plane: snapped to {}-{}-{}", sym_a, sym_b, nbr_label)
         } else {
             format!(
                 "Plane: nearest {}-{}-{}, {:.1} deg off",
-                sym_a, sym_b, sym_nbr, dev_deg
+                sym_a, sym_b, nbr_label, dev_deg
             )
         }
     } else {
@@ -1199,7 +1234,7 @@ mod tests {
 
         let info = find_nearest_plane(&state, &positions, &bm);
         assert!(info.is_some(), "should find nearest plane from neighbor");
-        assert_eq!(info.unwrap().neighbor_atom, 2);
+        assert_eq!(info.unwrap().label_atoms, vec![2]);
     }
 
     #[test]
@@ -1310,6 +1345,7 @@ mod tests {
         state.update_plane_info(&positions, &bm, false);
         assert!(state.snapped, "should indicate snap when within threshold");
         assert!(state.nearest_plane.is_some());
-        assert_eq!(state.nearest_plane.unwrap().0, 2); // neighbor is atom 2
+        let (ref atoms_vec, _) = state.nearest_plane.as_ref().unwrap();
+        assert!(atoms_vec.contains(&2)); // neighbor atom 2 is in the label
     }
 }
