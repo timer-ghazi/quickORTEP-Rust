@@ -19,6 +19,7 @@ pub struct X11Backend {
     font: Font,
     font_width: f64,
     font_height: f64,
+    wm_delete_window: Atom,
 }
 
 impl X11Backend {
@@ -74,12 +75,25 @@ impl X11Backend {
 
         conn.change_gc(gc, &ChangeGCAux::new().font(font))?;
 
+        // Register WM_DELETE_WINDOW so closing the window sends a ClientMessage
+        // instead of killing the connection.
+        let wm_protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
+        let wm_delete_window = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
+        conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            wm_protocols,
+            AtomEnum::ATOM,
+            &[wm_delete_window],
+        )?;
+
         conn.map_window(window)?;
         conn.flush()?;
 
         Ok(Self {
             conn, _screen_num: screen_num, window, pixmap, gc,
             width, height, _depth: depth, font, font_width, font_height,
+            wm_delete_window,
         })
     }
 
@@ -103,6 +117,15 @@ impl X11Backend {
 
     pub fn poll_event(&self) -> Result<Option<Event>, x11rb::errors::ConnectionError> {
         self.conn.poll_for_event()
+    }
+
+    /// Returns true if the event is a WM_DELETE_WINDOW client message (window close).
+    pub fn is_close_event(&self, event: &Event) -> bool {
+        if let Event::ClientMessage(msg) = event {
+            msg.data.as_data32()[0] == self.wm_delete_window
+        } else {
+            false
+        }
     }
 
     /// Look up a keysym from a keycode using the X11 keyboard mapping.

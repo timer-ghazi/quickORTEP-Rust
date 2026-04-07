@@ -50,7 +50,7 @@ impl AppState {
                             let idx1 = self.snapshot.atoms[a1].index;
                             let sym2 = &self.snapshot.atoms[a2].symbol;
                             let idx2 = self.snapshot.atoms[a2].index;
-                            self.messages.info(&format!("Selected bond {}{}-{}{}", sym1, idx1, sym2, idx2));
+                            self.messages.info(&format!("Selected bond {}{}-{}{} (press e to manipulate)", sym1, idx1, sym2, idx2));
                         }
                     }
                 }

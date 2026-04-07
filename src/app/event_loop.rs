@@ -169,6 +169,9 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                 Event::Expose(_) => {
                     app.needs_redraw = true;
                 }
+                ref ev if window.is_close_event(ev) => {
+                    return;
+                }
                 _ => {}
             }
         }
