@@ -535,15 +535,15 @@ pub fn draw_manip_hud(
     let sym_a = atom_symbols(a);
     let sym_b = atom_symbols(b);
 
+    // Bold = draw twice with 1px offset (bitmap font has no bold variant)
+    let mut bold_lines: Vec<(String, Color)> = Vec::new();
     let mut lines: Vec<(String, Color)> = Vec::new();
 
-    // Header
-    lines.push((
-        "BOND EDIT MODE -- Enter: apply | Esc: cancel | ?: help".to_string(),
-        hud_color,
-    ));
+    // Header (bold, on its own line)
+    bold_lines.push(("BOND EDIT MODE".to_string(), hud_color));
+    lines.push(("Enter: apply | Esc: cancel | ?: help".to_string(), hud_color));
 
-    // Bond info + gesture-specific readout
+    // Bond line: "AX-BY: x.xxx A" + gesture-specific suffix
     let bond_line = match state.gesture {
         GestureMode::StretchBond => {
             let orig_a = &state.coord_snapshot[a];
@@ -553,7 +553,7 @@ pub fn draw_manip_hud(
                 + (orig_b.2 - orig_a.2).powi(2))
             .sqrt();
             format!(
-                "Bond: {}--{} ({:.3} A)  [was {:.3} A]",
+                "{}-{}: {:.3} A  [was {:.3} A]",
                 sym_a, sym_b, state.bond_length, orig_len
             )
         }
@@ -569,7 +569,7 @@ pub fn draw_manip_hud(
             let dot = orig_dir.dot(&state.bond_axis).clamp(-1.0, 1.0);
             let angle_deg = dot.acos().to_degrees();
             format!(
-                "Bond: {}--{}  ({:.3} A)  angle: {:.1} deg",
+                "{}-{}: {:.3} A  angle: {:.1} deg",
                 sym_a, sym_b, state.bond_length, angle_deg
             )
         }
@@ -579,6 +579,8 @@ pub fn draw_manip_hud(
                     Side::A => a,
                     Side::B => b,
                 };
+                let sym_ep = atom_symbols(ep_idx);
+                let sym_other = if ep_idx == a { &sym_b } else { &sym_a };
                 let ep = Vector3::new(atoms[ep_idx].x, atoms[ep_idx].y, atoms[ep_idx].z);
                 let sub = Vector3::new(atoms[sub_idx].x, atoms[sub_idx].y, atoms[sub_idx].z);
                 let sub_dir = (sub - ep).normalize();
@@ -588,7 +590,8 @@ pub fn draw_manip_hud(
                     let dot = proj_n.dot(&state.plane_v).clamp(-1.0, 1.0);
                     let angle_deg = dot.acos().to_degrees();
                     let sym_sub = atom_symbols(sub_idx);
-                    format!("  torsion via {}: {:.1} deg", sym_sub, angle_deg)
+                    format!("  torsion {}-{}-{}: {:.1} deg",
+                        sym_sub, sym_ep, sym_other, angle_deg)
                 } else {
                     String::new()
                 }
@@ -596,17 +599,17 @@ pub fn draw_manip_hud(
                 String::new()
             };
             format!(
-                "Bond: {}--{}  ({:.3} A){}",
+                "{}-{}: {:.3} A{}",
                 sym_a, sym_b, state.bond_length, torsion_str
             )
         }
         _ => {
-            format!("Bond: {}--{}  ({:.3} A)", sym_a, sym_b, state.bond_length)
+            format!("{}-{}: {:.3} A", sym_a, sym_b, state.bond_length)
         }
     };
     lines.push((bond_line, hud_color));
 
-    // Plane info
+    // Plane info with 3-atom identification
     let plane_line = if let Some((nbr_idx, dev_deg)) = state.nearest_plane {
         let sym_nbr = atom_symbols(nbr_idx);
         if state.snapped {
@@ -632,12 +635,20 @@ pub fn draw_manip_hud(
         hud_color,
     ));
 
-    // Draw from bottom up, like the normal HUD
+    // Compute total height: bold lines + normal lines
+    let total_lines = bold_lines.len() + lines.len();
     let message_space = (message_count as f64 + 1.0) * line_height;
-    let hud_height = lines.len() as f64 * line_height;
+    let hud_height = total_lines as f64 * line_height;
     let start_y = h as f64 - message_space - hud_height - 5.0;
 
     let mut y = start_y;
+    // Draw bold lines (double-strike: draw at x and x+1 for faux bold)
+    for (text, color) in &bold_lines {
+        canvas.draw_text(hud_x, y, text, *color, font_size);
+        canvas.draw_text(hud_x + 1.0, y, text, *color, font_size);
+        y += line_height;
+    }
+    // Draw normal lines
     for (text, color) in &lines {
         canvas.draw_text(hud_x, y, text, *color, font_size);
         y += line_height;
