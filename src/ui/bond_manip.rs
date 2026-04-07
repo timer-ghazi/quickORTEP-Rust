@@ -1,6 +1,9 @@
 use nalgebra::{Rotation3, Unit, Vector3};
 
 use crate::chem::atom::Atom;
+use crate::render::canvas::Canvas;
+use crate::render::color::Color;
+use crate::render::projection::{ViewState, project_point};
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -372,6 +375,161 @@ pub fn process_drag(
             true
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering overlays
+// ---------------------------------------------------------------------------
+
+/// Draw an orange status bar at the top of the window showing the current mode.
+pub fn draw_status_bar(canvas: &mut dyn Canvas, state: &BondManipState) {
+    let (w, _h) = canvas.size();
+    let bar_h = 24.0;
+    let bg = Color::new(255, 107, 53);
+    let fg = Color::WHITE;
+
+    canvas.draw_filled_rect(0.0, 0.0, w as f64, bar_h, bg);
+
+    let text = if state.confirming {
+        "Apply changes? (y/n)"
+    } else {
+        "BOND EDIT | E: apply  Esc: cancel | L-drag: angle  R-drag: length"
+    };
+
+    let font_size = 13.0;
+    let (tw, th) = canvas.get_text_dimensions(text, font_size);
+    let tx = (w as f64 - tw) / 2.0;
+    let ty = (bar_h + th) / 2.0;
+    canvas.draw_text(tx, ty, text, fg, font_size);
+}
+
+/// Draw a wireframe rectangle representing the manipulation plane.
+pub fn draw_manipulation_plane(
+    canvas: &mut dyn Canvas,
+    state: &BondManipState,
+    atoms: &[Atom],
+    view: &ViewState,
+) {
+    let pa = state.pos_a(atoms);
+    let pb = state.pos_b(atoms);
+    let mid = (pa + pb) * 0.5;
+
+    // Half-extents: long axis 1.5x bond length along bond_axis,
+    // short axis 1.0x along plane_v.
+    let half_long = state.bond_length * 0.75;
+    let half_short = state.bond_length * 0.5;
+
+    let long_dir = state.bond_axis;
+    let short_dir = state.plane_v;
+
+    // 4 corners in 3D
+    let c0 = mid + long_dir * half_long + short_dir * half_short;
+    let c1 = mid + long_dir * half_long - short_dir * half_short;
+    let c2 = mid - long_dir * half_long - short_dir * half_short;
+    let c3 = mid - long_dir * half_long + short_dir * half_short;
+
+    // Project to screen
+    let p0 = project_point(c0.x, c0.y, c0.z, view);
+    let p1 = project_point(c1.x, c1.y, c1.z, view);
+    let p2 = project_point(c2.x, c2.y, c2.z, view);
+    let p3 = project_point(c3.x, c3.y, c3.z, view);
+
+    let color = if state.snapped {
+        Color::new(255, 255, 0)
+    } else {
+        Color::new(80, 140, 255)
+    };
+
+    let t = 1.5;
+    canvas.draw_line(p0.screen_x, p0.screen_y, p1.screen_x, p1.screen_y, t, color);
+    canvas.draw_line(p1.screen_x, p1.screen_y, p2.screen_x, p2.screen_y, t, color);
+    canvas.draw_line(p2.screen_x, p2.screen_y, p3.screen_x, p3.screen_y, t, color);
+    canvas.draw_line(p3.screen_x, p3.screen_y, p0.screen_x, p0.screen_y, t, color);
+}
+
+/// Draw a numeric readout near the bond midpoint during active gestures.
+pub fn draw_readout(
+    canvas: &mut dyn Canvas,
+    state: &BondManipState,
+    atoms: &[Atom],
+    view: &ViewState,
+) {
+    let text = match state.gesture {
+        GestureMode::StretchBond => {
+            format!("{:.3} A", state.bond_length)
+        }
+        GestureMode::RotateEndpoint => {
+            // Angle between current and original bond direction
+            let orig_pa = &state.coord_snapshot[state.bond.0];
+            let orig_pb = &state.coord_snapshot[state.bond.1];
+            let orig_dir = Vector3::new(
+                orig_pb.0 - orig_pa.0,
+                orig_pb.1 - orig_pa.1,
+                orig_pb.2 - orig_pa.2,
+            ).normalize();
+            let cur_dir = state.bond_axis;
+            let dot = orig_dir.dot(&cur_dir).clamp(-1.0, 1.0);
+            let angle_deg = dot.acos().to_degrees();
+            format!("{:.1} deg", angle_deg)
+        }
+        GestureMode::TwistTorsion => {
+            // Angle between substituent direction and manipulation plane
+            if let Some(sub_idx) = state.dragged_substituent {
+                let endpoint_idx = match state.dragged_side {
+                    Side::A => state.bond.0,
+                    Side::B => state.bond.1,
+                };
+                let ep = Vector3::new(
+                    atoms[endpoint_idx].x,
+                    atoms[endpoint_idx].y,
+                    atoms[endpoint_idx].z,
+                );
+                let sub = Vector3::new(
+                    atoms[sub_idx].x,
+                    atoms[sub_idx].y,
+                    atoms[sub_idx].z,
+                );
+                let sub_dir = (sub - ep).normalize();
+                // Project onto plane perp to bond axis
+                let proj = sub_dir - state.bond_axis * sub_dir.dot(&state.bond_axis);
+                if proj.norm() > 1e-12 {
+                    let proj_n = proj.normalize();
+                    let dot = proj_n.dot(&state.plane_v).clamp(-1.0, 1.0);
+                    let angle_deg = dot.acos().to_degrees();
+                    format!("{:.1} deg", angle_deg)
+                } else {
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+        _ => return,
+    };
+
+    // Position: projected bond midpoint + offset
+    let pa = state.pos_a(atoms);
+    let pb = state.pos_b(atoms);
+    let mid = (pa + pb) * 0.5;
+    let pm = project_point(mid.x, mid.y, mid.z, view);
+
+    let font_size = 13.0;
+    let ox = 15.0;
+    let oy = -5.0;
+    let tx = pm.screen_x + ox;
+    let ty = pm.screen_y + oy;
+
+    // Dark background for contrast
+    let (tw, th) = canvas.get_text_dimensions(&text, font_size);
+    let pad = 3.0;
+    canvas.draw_filled_rect(
+        tx - pad,
+        ty - th - pad,
+        tw + 2.0 * pad,
+        th + 2.0 * pad,
+        Color::new(30, 30, 30),
+    );
+    canvas.draw_text(tx, ty, &text, Color::WHITE, font_size);
 }
 
 // ---------------------------------------------------------------------------

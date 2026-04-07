@@ -11,6 +11,30 @@ impl AppState {
 
         let mut zobjects = molecule_renderer::render(&self.snapshot, &self.view, &self.config);
 
+        // Fragment dimming in bond manipulation mode
+        if let Some(ref manip) = self.manip {
+            let fixed_fragment = match manip.dragged_side {
+                bond_manip::Side::B => &manip.frag_a,
+                bond_manip::Side::A => &manip.frag_b,
+            };
+            for obj in &mut zobjects {
+                match obj {
+                    ZObject::Atom { atom_index, color, border_color, .. } => {
+                        if fixed_fragment.contains(atom_index) {
+                            *color = color.dim(0.5);
+                            *border_color = border_color.dim(0.5);
+                        }
+                    }
+                    ZObject::Segment { bond_id, color, .. } => {
+                        if fixed_fragment.contains(&bond_id.0) && fixed_fragment.contains(&bond_id.1) {
+                            *color = color.dim(0.5);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         if self.show_labels {
             for obj in &mut zobjects {
                 if let ZObject::Atom { atom_index, label, .. } = obj {
@@ -86,6 +110,12 @@ impl AppState {
         // Messages
         self.messages.draw(canvas, &self.config);
 
+        // Bond manipulation overlays (plane + readout)
+        if let Some(ref manip) = self.manip {
+            bond_manip::draw_manipulation_plane(canvas, manip, &self.doc.molecule.atoms, &self.view);
+            bond_manip::draw_readout(canvas, manip, &self.doc.molecule.atoms, &self.view);
+        }
+
         // Graph
         if self.doc.trajectory.frame_count() > 1 {
             let graph_data = self.build_graph_data();
@@ -105,6 +135,11 @@ impl AppState {
         // Help overlay
         if self.show_help {
             draw_help(canvas);
+        }
+
+        // Bond manipulation status bar (drawn last, on top of everything)
+        if let Some(ref manip) = self.manip {
+            bond_manip::draw_status_bar(canvas, manip);
         }
 
         canvas.flush();
