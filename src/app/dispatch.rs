@@ -349,7 +349,7 @@ impl AppState {
             Command::Quit | Command::Redraw => {}
 
             Command::EnterBondManip => { self.enter_bond_manip(); }
-            Command::ExitBondManip => { self.request_manip_confirm(); }
+            Command::ExitBondManip => {} // unused — kept for enum completeness
             Command::CancelBondManip => { self.cancel_bond_manip(); }
             Command::ConfirmBondManip => { self.confirm_bond_manip(); }
             Command::DenyBondManip => { self.cancel_bond_manip(); }

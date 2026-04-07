@@ -152,24 +152,17 @@ pub fn keysym_to_command(
 
 /// Key handling for bond manipulation mode.
 ///
-/// When `confirming` is true, only Y/N/Escape are recognised.
-/// Otherwise, E exits (with confirm prompt) and Escape cancels.
-pub fn keysym_to_manip_command(keysym: u32, confirming: bool) -> Option<Command> {
-    const XK_E_LOWER: u32 = 0x65;
-    const XK_Y_LOWER: u32 = 0x79;
-    const XK_N_LOWER: u32 = 0x6e;
+/// Enter confirms and applies, Escape cancels and reverts.
+/// ? toggles help overlay showing manip-mode keys.
+pub fn keysym_to_manip_command(keysym: u32) -> Option<Command> {
+    const XK_RETURN: u32 = 0xff0d;
     const XK_ESCAPE: u32 = 0xff1b;
+    const XK_QUESTION: u32 = 0x3f;
 
-    if confirming {
-        return match keysym {
-            XK_Y_LOWER => Some(Command::ConfirmBondManip),
-            XK_N_LOWER | XK_ESCAPE => Some(Command::DenyBondManip),
-            _ => None,
-        };
-    }
     match keysym {
-        XK_E_LOWER => Some(Command::ExitBondManip),
+        XK_RETURN => Some(Command::ConfirmBondManip),
         XK_ESCAPE => Some(Command::CancelBondManip),
+        XK_QUESTION => Some(Command::ToggleHelp),
         _ => None,
     }
 }
@@ -243,27 +236,23 @@ mod tests {
     }
 
     #[test]
-    fn test_manip_mode_e_exits() {
-        assert!(matches!(keysym_to_manip_command(0x65, false), Some(Command::ExitBondManip)));
+    fn test_manip_mode_enter_confirms() {
+        assert!(matches!(keysym_to_manip_command(0xff0d), Some(Command::ConfirmBondManip)));
     }
 
     #[test]
     fn test_manip_mode_escape_cancels() {
-        assert!(matches!(keysym_to_manip_command(0xff1b, false), Some(Command::CancelBondManip)));
+        assert!(matches!(keysym_to_manip_command(0xff1b), Some(Command::CancelBondManip)));
     }
 
     #[test]
-    fn test_manip_confirm_y() {
-        assert!(matches!(keysym_to_manip_command(0x79, true), Some(Command::ConfirmBondManip)));
-    }
-
-    #[test]
-    fn test_manip_confirm_n() {
-        assert!(matches!(keysym_to_manip_command(0x6e, true), Some(Command::DenyBondManip)));
+    fn test_manip_mode_question_toggles_help() {
+        assert!(matches!(keysym_to_manip_command(0x3f), Some(Command::ToggleHelp)));
     }
 
     #[test]
     fn test_manip_mode_ignores_other_keys() {
-        assert!(keysym_to_manip_command(0x68, false).is_none());
+        assert!(keysym_to_manip_command(0x68).is_none()); // h
+        assert!(keysym_to_manip_command(0x65).is_none()); // e (no longer used in manip mode)
     }
 }

@@ -51,7 +51,7 @@ pub struct BondManipState {
     pub snap_enabled: bool,
     pub snap_threshold: f64,
     pub snapped: bool,
-    pub confirming: bool,
+    // confirming field removed — Enter applies directly, no y/n prompt
 }
 
 // ---------------------------------------------------------------------------
@@ -149,7 +149,6 @@ impl BondManipState {
             snap_enabled,
             snap_threshold,
             snapped: false,
-            confirming: false,
         }
     }
 
@@ -516,7 +515,7 @@ pub fn process_drag(
 // ---------------------------------------------------------------------------
 
 /// Draw an orange status bar at the top of the window showing the current mode.
-pub fn draw_status_bar(canvas: &mut dyn Canvas, state: &BondManipState) {
+pub fn draw_status_bar(canvas: &mut dyn Canvas, _state: &BondManipState) {
     let (w, _h) = canvas.size();
     let bar_h = 24.0;
     let bg = Color::new(255, 107, 53);
@@ -524,11 +523,7 @@ pub fn draw_status_bar(canvas: &mut dyn Canvas, state: &BondManipState) {
 
     canvas.draw_filled_rect(0.0, 0.0, w as f64, bar_h, bg);
 
-    let text = if state.confirming {
-        "Apply changes? (y/n)"
-    } else {
-        "BOND EDIT | E: apply  Esc: cancel | L-drag: angle  R-drag: length"
-    };
+    let text = "BOND EDIT | Enter: apply  Esc: cancel  ?: help | L-drag: angle  R-drag: length";
 
     let font_size = 13.0;
     let (tw, th) = canvas.get_text_dimensions(text, font_size);
@@ -574,6 +569,20 @@ pub fn draw_manipulation_plane(
         Color::new(80, 140, 255)
     };
 
+    // Fill the plane as a solid quad during RotatePlane gesture
+    if state.gesture == GestureMode::RotatePlane {
+        let fill = color.dim(0.4);
+        canvas.draw_filled_triangle(
+            [(p0.screen_x, p0.screen_y), (p1.screen_x, p1.screen_y), (p2.screen_x, p2.screen_y)],
+            fill,
+        );
+        canvas.draw_filled_triangle(
+            [(p0.screen_x, p0.screen_y), (p2.screen_x, p2.screen_y), (p3.screen_x, p3.screen_y)],
+            fill,
+        );
+    }
+
+    // Wireframe outline always
     let t = 1.5;
     canvas.draw_line(p0.screen_x, p0.screen_y, p1.screen_x, p1.screen_y, t, color);
     canvas.draw_line(p1.screen_x, p1.screen_y, p2.screen_x, p2.screen_y, t, color);
@@ -731,7 +740,7 @@ mod tests {
         assert!(state.snap_enabled);
         assert!((state.snap_threshold - 5.0).abs() < EPS);
         assert!(!state.snapped);
-        assert!(!state.confirming);
+        assert_eq!(state.gesture, GestureMode::None);
         assert_eq!(state.coord_snapshot.len(), 4);
         // plane vectors must be perpendicular to bond axis
         assert!(state.plane_v.dot(&state.bond_axis).abs() < EPS);

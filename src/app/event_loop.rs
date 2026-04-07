@@ -22,9 +22,13 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     let keysym = window.keycode_to_keysym(e.detail, shift);
 
                     // In manipulation mode, route keys to manip handler
-                    if let Some(ref manip) = app.manip {
-                        let confirming = manip.confirming;
-                        if let Some(cmd) = keyboard::keysym_to_manip_command(keysym, confirming) {
+                    // (unless help is showing — then Escape dismisses help)
+                    if app.manip.is_some() {
+                        if app.show_help && keysym == 0xff1b {
+                            // Escape while help is up: dismiss help, stay in manip mode
+                            app.show_help = false;
+                            app.needs_redraw = true;
+                        } else if let Some(cmd) = keyboard::keysym_to_manip_command(keysym) {
                             app.dispatch(cmd);
                         }
                     } else {
@@ -34,10 +38,17 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                             app.config.pan_increment,
                             app.config.key_zoom_factor,
                         ) {
+                            // Escape dismisses help if showing, otherwise quits
                             if matches!(cmd, Command::Quit) {
-                                return;
+                                if app.show_help {
+                                    app.show_help = false;
+                                    app.needs_redraw = true;
+                                } else {
+                                    return;
+                                }
+                            } else {
+                                app.dispatch(cmd);
                             }
-                            app.dispatch(cmd);
                         }
                     }
                 }
@@ -56,12 +67,6 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                                 continue;
                             }
                             _ => {}
-                        }
-
-                        // Check if we're in confirmation state — ignore mouse in that case
-                        let confirming = app.manip.as_ref().map_or(false, |m| m.confirming);
-                        if confirming {
-                            continue;
                         }
 
                         // Hit-test and classify gesture

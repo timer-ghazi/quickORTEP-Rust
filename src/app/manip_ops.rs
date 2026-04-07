@@ -3,7 +3,7 @@ use super::*;
 impl AppState {
     pub(super) fn enter_bond_manip(&mut self) {
         if self.manip.is_some() {
-            self.request_manip_confirm();
+            // Already in mode — ignore re-entry
             return;
         }
         if self.selection.selected_bonds.len() != 1 {
@@ -40,14 +40,6 @@ impl AppState {
         self.manip = Some(state);
         self.messages.info("Bond manipulation mode \u{2014} drag atoms to edit geometry");
         self.needs_redraw = true;
-    }
-
-    pub(super) fn request_manip_confirm(&mut self) {
-        if let Some(ref mut manip) = self.manip {
-            manip.confirming = true;
-            self.messages.info("Apply changes? (y/n)");
-            self.needs_redraw = true;
-        }
     }
 
     pub(super) fn confirm_bond_manip(&mut self) {
