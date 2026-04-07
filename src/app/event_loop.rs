@@ -53,30 +53,16 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     }
                 }
                 Event::ButtonPress(ref e) => {
-                    if app.manip.is_some() {
-                        let shift = e.state.contains(KeyButMask::SHIFT);
+                    let shift = e.state.contains(KeyButMask::SHIFT);
 
-                        // Scroll wheel zoom still works in manip mode
-                        match e.detail {
-                            4 => {
-                                app.dispatch(Command::Zoom { factor: app.config.mouse_zoom_factor });
-                                continue;
-                            }
-                            5 => {
-                                app.dispatch(Command::Zoom { factor: 1.0 / app.config.mouse_zoom_factor });
-                                continue;
-                            }
-                            _ => {}
-                        }
-
-                        // Hit-test and classify gesture
+                    // In manip mode, try to classify a manipulation gesture first
+                    let manip_gesture = if app.manip.is_some() {
                         let hit = selection::hit_test(
                             e.event_x as f64,
                             e.event_y as f64,
                             &app.zobjects,
                             3.0,
                         );
-
                         let classification = {
                             let manip = app.manip.as_ref().unwrap();
                             bond_manip::classify_gesture(
@@ -86,50 +72,52 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                                 &app.doc.molecule.bond_matrix,
                             )
                         };
-
                         if let Some((gesture, side, substituent)) = classification {
                             let manip = app.manip.as_mut().unwrap();
                             manip.gesture = gesture;
                             manip.dragged_side = side;
                             manip.dragged_substituent = substituent;
+                            true
+                        } else {
+                            false
                         }
-
-                        // Track mouse state for drag handling
-                        mouse_state.dragging = true;
-                        mouse_state.press_x = e.event_x;
-                        mouse_state.press_y = e.event_y;
-                        mouse_state.last_x = e.event_x;
-                        mouse_state.last_y = e.event_y;
-                        mouse_state.button = e.detail;
-                        mouse_state.shift = shift;
-                        mouse_state.moved = false;
                     } else {
-                        let shift = e.state.contains(KeyButMask::SHIFT);
-                        if let Some(cmd) = mouse::handle_button_press(
-                            &mut mouse_state, e.event_x, e.event_y, e.detail, shift,
-                            app.config.mouse_zoom_factor,
-                        ) {
+                        false
+                    };
+
+                    // Always use the normal mouse press handler for tracking
+                    // (handles scroll zoom, sets dragging state, etc.)
+                    if let Some(cmd) = mouse::handle_button_press(
+                        &mut mouse_state, e.event_x, e.event_y, e.detail, shift,
+                        app.config.mouse_zoom_factor,
+                    ) {
+                        // Only dispatch zoom commands if a manip gesture is active
+                        // (rotate/pan commands would conflict with manipulation)
+                        if !manip_gesture || matches!(cmd, Command::Zoom { .. }) {
                             app.dispatch(cmd);
                         }
                     }
                 }
                 Event::ButtonRelease(_) => {
-                    if app.manip.is_some() {
-                        if let Some(ref mut manip) = app.manip {
+                    // Reset manip gesture if active
+                    if let Some(ref mut manip) = app.manip {
+                        if manip.gesture != bond_manip::GestureMode::None {
                             manip.gesture = bond_manip::GestureMode::None;
                             manip.dragged_substituent = None;
+                            app.needs_redraw = true;
                         }
-                        mouse_state.dragging = false;
-                        mouse_state.moved = false;
-                        app.needs_redraw = true;
-                    } else {
-                        if let Some(cmd) = mouse::handle_button_release(&mut mouse_state) {
-                            app.dispatch(cmd);
-                        }
+                    }
+                    // Always run normal release handler (for click detection, etc.)
+                    if let Some(cmd) = mouse::handle_button_release(&mut mouse_state) {
+                        app.dispatch(cmd);
                     }
                 }
                 Event::MotionNotify(ref e) => {
-                    if app.manip.is_some() && mouse_state.dragging {
+                    // If a manip gesture is active, route to manipulation
+                    let has_active_gesture = app.manip.as_ref()
+                        .map_or(false, |m| m.gesture != bond_manip::GestureMode::None);
+
+                    if has_active_gesture && mouse_state.dragging {
                         let dx = (e.event_x - mouse_state.last_x) as f64;
                         let dy = (e.event_y - mouse_state.last_y) as f64;
                         mouse_state.last_x = e.event_x;
@@ -139,7 +127,6 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                             continue;
                         }
 
-                        // Take manip out to work around borrow checker
                         let mut manip = app.manip.take().unwrap();
                         let result = bond_manip::process_drag(
                             &mut app.doc.molecule.atoms,
@@ -161,6 +148,7 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                             bond_manip::DragResult::NoChange => {}
                         }
                     } else {
+                        // No active manip gesture — normal rotate/pan/zoom
                         if let Some(cmd) = mouse::handle_motion(
                             &mut mouse_state, e.event_x, e.event_y,
                             app.config.mouse_rotation_sensitivity,
