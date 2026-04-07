@@ -42,7 +42,7 @@ impl AppState {
             .map(|a| (a.x, a.y, a.z)).collect();
         state.update_plane_info(&positions, &self.doc.molecule.bond_matrix, false);
         self.manip = Some(state);
-        self.messages.info("Bond manipulation mode \u{2014} drag atoms to edit geometry");
+        self.messages.info("Bond manipulation mode -- drag atoms to edit geometry");
         self.needs_redraw = true;
     }
 

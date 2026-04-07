@@ -539,7 +539,7 @@ pub fn draw_manip_hud(
 
     // Header
     lines.push((
-        "BOND EDIT MODE \u{2014} Enter: apply | Esc: cancel | ?: help".to_string(),
+        "BOND EDIT MODE -- Enter: apply | Esc: cancel | ?: help".to_string(),
         hud_color,
     ));
 
@@ -553,7 +553,7 @@ pub fn draw_manip_hud(
                 + (orig_b.2 - orig_a.2).powi(2))
             .sqrt();
             format!(
-                "Bond: {}\u{2014}{} ({:.3} A)  [was {:.3} A]",
+                "Bond: {}--{} ({:.3} A)  [was {:.3} A]",
                 sym_a, sym_b, state.bond_length, orig_len
             )
         }
@@ -569,7 +569,7 @@ pub fn draw_manip_hud(
             let dot = orig_dir.dot(&state.bond_axis).clamp(-1.0, 1.0);
             let angle_deg = dot.acos().to_degrees();
             format!(
-                "Bond: {}\u{2014}{}  ({:.3} A)  angle: {:.1}\u{00b0}",
+                "Bond: {}--{}  ({:.3} A)  angle: {:.1} deg",
                 sym_a, sym_b, state.bond_length, angle_deg
             )
         }
@@ -588,7 +588,7 @@ pub fn draw_manip_hud(
                     let dot = proj_n.dot(&state.plane_v).clamp(-1.0, 1.0);
                     let angle_deg = dot.acos().to_degrees();
                     let sym_sub = atom_symbols(sub_idx);
-                    format!("  torsion via {}: {:.1}\u{00b0}", sym_sub, angle_deg)
+                    format!("  torsion via {}: {:.1} deg", sym_sub, angle_deg)
                 } else {
                     String::new()
                 }
@@ -596,12 +596,12 @@ pub fn draw_manip_hud(
                 String::new()
             };
             format!(
-                "Bond: {}\u{2014}{}  ({:.3} A){}",
+                "Bond: {}--{}  ({:.3} A){}",
                 sym_a, sym_b, state.bond_length, torsion_str
             )
         }
         _ => {
-            format!("Bond: {}\u{2014}{}  ({:.3} A)", sym_a, sym_b, state.bond_length)
+            format!("Bond: {}--{}  ({:.3} A)", sym_a, sym_b, state.bond_length)
         }
     };
     lines.push((bond_line, hud_color));
@@ -613,7 +613,7 @@ pub fn draw_manip_hud(
             format!("Plane: snapped to {}-{}-{}", sym_a, sym_b, sym_nbr)
         } else {
             format!(
-                "Plane: nearest {}-{}-{}, {:.1}\u{00b0} off",
+                "Plane: nearest {}-{}-{}, {:.1} deg off",
                 sym_a, sym_b, sym_nbr, dev_deg
             )
         }
