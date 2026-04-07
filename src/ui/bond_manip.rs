@@ -569,25 +569,17 @@ pub fn draw_manipulation_plane(
         Color::new(80, 140, 255)
     };
 
-    // Fill the plane as a solid quad during RotatePlane gesture
-    if state.gesture == GestureMode::RotatePlane {
-        let fill = color.dim(0.4);
-        canvas.draw_filled_triangle(
-            [(p0.screen_x, p0.screen_y), (p1.screen_x, p1.screen_y), (p2.screen_x, p2.screen_y)],
-            fill,
-        );
-        canvas.draw_filled_triangle(
-            [(p0.screen_x, p0.screen_y), (p2.screen_x, p2.screen_y), (p3.screen_x, p3.screen_y)],
-            fill,
-        );
-    }
+    // Thicker, brighter lines while actively rotating the plane
+    let (t, draw_color) = if state.gesture == GestureMode::RotatePlane {
+        (3.0, Color::new(140, 200, 255)) // brighter cyan, thicker
+    } else {
+        (1.5, color)
+    };
 
-    // Wireframe outline always
-    let t = 1.5;
-    canvas.draw_line(p0.screen_x, p0.screen_y, p1.screen_x, p1.screen_y, t, color);
-    canvas.draw_line(p1.screen_x, p1.screen_y, p2.screen_x, p2.screen_y, t, color);
-    canvas.draw_line(p2.screen_x, p2.screen_y, p3.screen_x, p3.screen_y, t, color);
-    canvas.draw_line(p3.screen_x, p3.screen_y, p0.screen_x, p0.screen_y, t, color);
+    canvas.draw_line(p0.screen_x, p0.screen_y, p1.screen_x, p1.screen_y, t, draw_color);
+    canvas.draw_line(p1.screen_x, p1.screen_y, p2.screen_x, p2.screen_y, t, draw_color);
+    canvas.draw_line(p2.screen_x, p2.screen_y, p3.screen_x, p3.screen_y, t, draw_color);
+    canvas.draw_line(p3.screen_x, p3.screen_y, p0.screen_x, p0.screen_y, t, draw_color);
 }
 
 /// Draw a numeric readout near the bond midpoint during active gestures.
