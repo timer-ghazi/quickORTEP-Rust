@@ -287,6 +287,120 @@ pub fn rotate_endpoint(
 }
 
 // ---------------------------------------------------------------------------
+// Snap-to-bonds logic
+// ---------------------------------------------------------------------------
+
+/// Find the nearest snap angle by examining neighbor bonds of both endpoints.
+///
+/// For each neighbor (other than the bond's own endpoints), its direction
+/// is projected onto the plane perpendicular to the bond axis.  The angle
+/// of that projection in the (plane_v, plane_w) reference frame is a
+/// candidate snap angle.  Returns `Some(angle)` for the candidate that is
+/// closest to the current `plane_angle`, or `None` if no neighbors exist.
+pub fn find_snap_angle(
+    state: &BondManipState,
+    positions: &[(f64, f64, f64)],
+    bond_matrix: &[Vec<f64>],
+) -> Option<f64> {
+    let (ba, bb) = state.bond;
+    let n = positions.len();
+    let pa = Vector3::new(positions[ba].0, positions[ba].1, positions[ba].2);
+    let pb = Vector3::new(positions[bb].0, positions[bb].1, positions[bb].2);
+
+    let mut best: Option<(f64, f64)> = None; // (snap_angle, diff)
+
+    let endpoints = [(ba, pa), (bb, pb)];
+    for &(ep_idx, ep_pos) in &endpoints {
+        if ep_idx >= bond_matrix.len() {
+            continue;
+        }
+        for nbr in 0..n {
+            if nbr == ba || nbr == bb {
+                continue;
+            }
+            if nbr >= bond_matrix[ep_idx].len() {
+                continue;
+            }
+            if bond_matrix[ep_idx][nbr] <= 0.0 {
+                continue;
+            }
+
+            let nbr_pos = Vector3::new(positions[nbr].0, positions[nbr].1, positions[nbr].2);
+            let dir = (nbr_pos - ep_pos).normalize();
+
+            // Project onto plane perp to bond axis
+            let proj = dir - state.bond_axis * dir.dot(&state.bond_axis);
+            if proj.norm() < 1e-12 {
+                continue; // Neighbor is colinear with bond axis
+            }
+            let proj_n = proj.normalize();
+
+            // Angle in the (plane_v_ref, plane_w_ref) frame where plane_v_ref
+            // and plane_w_ref are the *initial* basis vectors.
+            // We use atan2 to get a full-circle angle.
+            let (v0, w0) = build_perpendicular_basis(&state.bond_axis);
+            let snap_angle = proj_n.dot(&w0).atan2(proj_n.dot(&v0));
+
+            // Normalize difference to [-pi, pi]
+            let diff = {
+                let d = state.plane_angle - snap_angle;
+                ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
+                    + 2.0 * std::f64::consts::PI)
+                    % (2.0 * std::f64::consts::PI)
+                    - std::f64::consts::PI
+            };
+
+            if best.is_none() || diff.abs() < best.unwrap().1 {
+                best = Some((snap_angle, diff.abs()));
+            }
+        }
+    }
+
+    best.map(|(angle, _)| angle)
+}
+
+impl BondManipState {
+    /// Try to snap the manipulation plane to a nearby neighbor-bond plane.
+    ///
+    /// If snap is not enabled, sets `snapped = false` and returns.
+    /// Otherwise, finds the nearest snap candidate and snaps if within
+    /// threshold (in degrees).
+    pub fn try_snap(
+        &mut self,
+        positions: &[(f64, f64, f64)],
+        bond_matrix: &[Vec<f64>],
+    ) {
+        if !self.snap_enabled {
+            self.snapped = false;
+            return;
+        }
+
+        if let Some(snap_angle) = find_snap_angle(self, positions, bond_matrix) {
+            // Compute angular difference in degrees
+            let diff = {
+                let d = self.plane_angle - snap_angle;
+                ((d + std::f64::consts::PI) % (2.0 * std::f64::consts::PI)
+                    + 2.0 * std::f64::consts::PI)
+                    % (2.0 * std::f64::consts::PI)
+                    - std::f64::consts::PI
+            };
+            let diff_deg = diff.abs().to_degrees();
+
+            if diff_deg < self.snap_threshold {
+                // Rotate plane to snap angle
+                let dphi = -diff; // rotate by -diff to reach snap_angle
+                self.rotate_plane(dphi);
+                self.snapped = true;
+            } else {
+                self.snapped = false;
+            }
+        } else {
+            self.snapped = false;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Gesture classification and drag processing
 // ---------------------------------------------------------------------------
 
@@ -348,13 +462,16 @@ pub fn process_drag(
     dx: f64,
     dy: f64,
     sensitivity: f64,
-    _bond_matrix: &[Vec<f64>],
+    bond_matrix: &[Vec<f64>],
 ) -> bool {
     match state.gesture {
         GestureMode::None => false,
         GestureMode::RotatePlane => {
             let dphi = dy * sensitivity * 0.02;
             state.rotate_plane(dphi);
+            let positions: Vec<(f64, f64, f64)> = atoms.iter()
+                .map(|a| (a.x, a.y, a.z)).collect();
+            state.try_snap(&positions, bond_matrix);
             true
         }
         GestureMode::RotateEndpoint => {
@@ -967,5 +1084,120 @@ mod tests {
         let hit = Some(selection::HitResult::Bond(2, 3));
         let result = classify_gesture(&hit, 1, &state, &bm);
         assert!(result.is_none());
+    }
+
+    // ----- Task 10 tests: snap logic -----
+
+    #[test]
+    fn test_find_snap_angle_with_neighbors() {
+        // Bond along X: atom 0 at origin, atom 1 at (2,0,0).
+        // Neighbor atom 2 at (0,1,0) is bonded to atom 0 — its projection
+        // onto the YZ plane gives a snap angle.
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", 0.0, 1.0, 0.0),
+        ];
+        let state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0, 2],
+            vec![1],
+            true,
+            5.0,
+        );
+        let positions: Vec<(f64, f64, f64)> = atoms.iter()
+            .map(|a| (a.x, a.y, a.z)).collect();
+        let mut bm = vec![vec![0.0; 3]; 3];
+        bm[0][1] = 1.0; bm[1][0] = 1.0;
+        bm[0][2] = 1.0; bm[2][0] = 1.0;
+
+        let snap = find_snap_angle(&state, &positions, &bm);
+        assert!(snap.is_some(), "should find a snap angle from neighbor");
+    }
+
+    #[test]
+    fn test_find_snap_angle_no_neighbors() {
+        // Bond with no other neighbors — should return None.
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+        ];
+        let state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1],
+            true,
+            5.0,
+        );
+        let positions: Vec<(f64, f64, f64)> = atoms.iter()
+            .map(|a| (a.x, a.y, a.z)).collect();
+        let bm = vec![vec![0.0; 2]; 2];
+
+        let snap = find_snap_angle(&state, &positions, &bm);
+        assert!(snap.is_none(), "no neighbors means no snap angle");
+    }
+
+    #[test]
+    fn test_try_snap_disabled() {
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", 0.0, 1.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0, 2],
+            vec![1],
+            false, // snap disabled
+            5.0,
+        );
+        let positions: Vec<(f64, f64, f64)> = atoms.iter()
+            .map(|a| (a.x, a.y, a.z)).collect();
+        let mut bm = vec![vec![0.0; 3]; 3];
+        bm[0][1] = 1.0; bm[1][0] = 1.0;
+        bm[0][2] = 1.0; bm[2][0] = 1.0;
+
+        state.try_snap(&positions, &bm);
+        assert!(!state.snapped, "snap should not engage when disabled");
+    }
+
+    #[test]
+    fn test_try_snap_within_threshold() {
+        // Bond along X, neighbor at (0,1,0). The snap angle corresponds to the
+        // projection of this neighbor.  If we set plane_angle very close to
+        // that snap angle, try_snap should engage.
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", 0.0, 1.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0, 2],
+            vec![1],
+            true,
+            10.0, // 10 degree threshold
+        );
+        let positions: Vec<(f64, f64, f64)> = atoms.iter()
+            .map(|a| (a.x, a.y, a.z)).collect();
+        let mut bm = vec![vec![0.0; 3]; 3];
+        bm[0][1] = 1.0; bm[1][0] = 1.0;
+        bm[0][2] = 1.0; bm[2][0] = 1.0;
+
+        // Find the snap angle first
+        let snap_angle = find_snap_angle(&state, &positions, &bm).unwrap();
+
+        // Set plane_angle close to snap_angle (within threshold)
+        let small_offset = 3.0_f64.to_radians(); // 3 degrees
+        // Reset plane to snap_angle + small_offset
+        let dphi = (snap_angle + small_offset) - state.plane_angle;
+        state.rotate_plane(dphi);
+
+        state.try_snap(&positions, &bm);
+        assert!(state.snapped, "should snap when within threshold");
     }
 }
