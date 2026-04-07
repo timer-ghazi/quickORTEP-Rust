@@ -21,15 +21,25 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                     let shift = e.state.contains(KeyButMask::SHIFT);
                     let keysym = window.keycode_to_keysym(e.detail, shift);
 
-                    // In manipulation mode, route keys to manip handler
-                    // (unless help is showing — then Escape dismisses help)
-                    if app.manip.is_some() {
-                        if app.show_help && keysym == 0xff1b {
-                            // Escape while help is up: dismiss help, stay in manip mode
-                            app.show_help = false;
-                            app.needs_redraw = true;
-                        } else if let Some(cmd) = keyboard::keysym_to_manip_command(keysym) {
+                    // In manipulation mode, try manip keys first, then
+                    // fall through to normal keys (rotation, zoom, etc.)
+                    if app.show_help && keysym == 0xff1b {
+                        // Escape while help is up: dismiss help
+                        app.show_help = false;
+                        app.needs_redraw = true;
+                    } else if app.manip.is_some() {
+                        if let Some(cmd) = keyboard::keysym_to_manip_command(keysym) {
                             app.dispatch(cmd);
+                        } else if let Some(cmd) = keyboard::keysym_to_command(
+                            keysym, shift,
+                            app.config.rotation_increment_deg,
+                            app.config.pan_increment,
+                            app.config.key_zoom_factor,
+                        ) {
+                            // Block quit/escape in manip mode (Escape is handled above)
+                            if !matches!(cmd, Command::Quit) {
+                                app.dispatch(cmd);
+                            }
                         }
                     } else {
                         if let Some(cmd) = keyboard::keysym_to_command(
@@ -38,7 +48,6 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                             app.config.pan_increment,
                             app.config.key_zoom_factor,
                         ) {
-                            // Escape dismisses help if showing, otherwise quits
                             if matches!(cmd, Command::Quit) {
                                 if app.show_help {
                                     app.show_help = false;
