@@ -192,6 +192,98 @@ impl BondManipState {
 }
 
 // ---------------------------------------------------------------------------
+// Gesture operations
+// ---------------------------------------------------------------------------
+
+/// Minimum allowed bond length (angstroms) to prevent atom overlap.
+pub const MIN_BOND_LENGTH: f64 = 0.2;
+
+/// Stretch the bond by translating one fragment along the bond axis.
+///
+/// `delta` > 0 pushes the chosen side away from the other; < 0 pulls it
+/// closer. The resulting bond length is clamped to [`MIN_BOND_LENGTH`].
+pub fn stretch_bond(
+    atoms: &mut [Atom],
+    state: &mut BondManipState,
+    side: Side,
+    delta: f64,
+) {
+    // Determine actual delta after clamping.
+    let new_len = (state.bond_length + delta).max(MIN_BOND_LENGTH);
+    let actual_delta = new_len - state.bond_length;
+
+    let (fragment, sign) = match side {
+        // Side A moves in the -bond_axis direction to stretch (away from B).
+        Side::A => (&state.frag_a as &[usize], -1.0),
+        // Side B moves in the +bond_axis direction to stretch.
+        Side::B => (&state.frag_b as &[usize], 1.0),
+    };
+
+    let translation = state.bond_axis * (sign * actual_delta);
+    let pivot = Vector3::zeros(); // translation-only, pivot irrelevant
+    let rot = Rotation3::identity();
+    apply_rigid_transform(atoms, fragment, pivot, &rot, &translation);
+
+    state.refresh_bond(atoms);
+}
+
+/// Twist (rotate) one fragment around the bond axis by `dtheta` radians.
+///
+/// The pivot is the bond endpoint on the *opposite* side, so that endpoint
+/// stays fixed while the chosen fragment rotates.
+pub fn twist_torsion(
+    atoms: &mut [Atom],
+    state: &mut BondManipState,
+    side: Side,
+    dtheta: f64,
+) {
+    let (fragment, pivot) = match side {
+        Side::A => (&state.frag_a as &[usize], state.pos_b(atoms)),
+        Side::B => (&state.frag_b as &[usize], state.pos_a(atoms)),
+    };
+
+    let rot = Rotation3::from_axis_angle(
+        &Unit::new_normalize(state.bond_axis),
+        dtheta,
+    );
+    let translation = Vector3::zeros();
+    apply_rigid_transform(atoms, fragment, pivot, &rot, &translation);
+
+    state.refresh_bond(atoms);
+}
+
+/// Rotate one fragment in the manipulation plane (around `plane_w` axis)
+/// by `dangle` radians.
+///
+/// The pivot is the bond endpoint of the *moved* side, so the bond length
+/// is preserved — the other endpoint orbits at a fixed radius.
+pub fn rotate_endpoint(
+    atoms: &mut [Atom],
+    state: &mut BondManipState,
+    side: Side,
+    dangle: f64,
+) {
+    let (fragment, pivot) = match side {
+        // When rotating side A, pivot at A's endpoint; the endpoint of A
+        // stays put and the rest of the fragment (including A's endpoint)
+        // rotates. Actually: pivot at the *opposite* endpoint so the bond
+        // length is preserved. The opposite endpoint stays fixed and this
+        // fragment's endpoint sweeps an arc.
+        Side::A => (&state.frag_a as &[usize], state.pos_b(atoms)),
+        Side::B => (&state.frag_b as &[usize], state.pos_a(atoms)),
+    };
+
+    let rot = Rotation3::from_axis_angle(
+        &Unit::new_normalize(state.plane_w),
+        dangle,
+    );
+    let translation = Vector3::zeros();
+    apply_rigid_transform(atoms, fragment, pivot, &rot, &translation);
+
+    state.refresh_bond(atoms);
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -421,5 +513,127 @@ mod tests {
         // And still unit vectors
         assert!((state.plane_v.norm() - 1.0).abs() < EPS);
         assert!((state.plane_w.norm() - 1.0).abs() < EPS);
+    }
+
+    // ----- Task 5 tests -----
+
+    #[test]
+    fn test_stretch_bond_moves_fragment_along_axis() {
+        // Bond along X: atom 0 at origin, atom 1 at (2,0,0), atom 2 at (3,1,0)
+        let mut atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", 3.0, 1.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1, 2],
+            false,
+            0.0,
+        );
+
+        let x1_before = atoms[1].x;
+        let x2_before = atoms[2].x;
+
+        stretch_bond(&mut atoms, &mut state, Side::B, 0.5);
+
+        // Side B moved +0.5 along +X
+        assert!((atoms[1].x - (x1_before + 0.5)).abs() < 1e-9);
+        assert!((atoms[2].x - (x2_before + 0.5)).abs() < 1e-9);
+        // Side A unchanged
+        assert!((atoms[0].x - 0.0).abs() < 1e-9);
+        // Bond length updated
+        assert!((state.bond_length - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_stretch_clamps_to_minimum() {
+        let mut atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 0.5, 0.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1],
+            false,
+            0.0,
+        );
+        // Try to compress by 10 angstroms — way past minimum
+        stretch_bond(&mut atoms, &mut state, Side::B, -10.0);
+        assert!(state.bond_length >= MIN_BOND_LENGTH - 1e-9);
+    }
+
+    #[test]
+    fn test_twist_torsion_on_axis_atom_stays() {
+        // Bond along X. Atom 2 is directly on the bond axis extension.
+        let mut atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", 3.0, 0.0, 0.0), // on-axis
+            Atom::new("H", 2.0, 1.0, 0.0), // off-axis
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1, 2, 3],
+            false,
+            0.0,
+        );
+
+        let x2_before = atoms[2].x;
+        let y2_before = atoms[2].y;
+        let z2_before = atoms[2].z;
+
+        twist_torsion(&mut atoms, &mut state, Side::B, std::f64::consts::FRAC_PI_2);
+
+        // On-axis atom: should stay in place (pivot is pos_a = origin,
+        // rotating around X axis, atom at (3,0,0) stays at (3,0,0))
+        assert!((atoms[2].x - x2_before).abs() < 1e-9);
+        assert!((atoms[2].y - y2_before).abs() < 1e-9);
+        assert!((atoms[2].z - z2_before).abs() < 1e-9);
+
+        // Off-axis atom at (2,1,0): rotating 90 deg around X with pivot at
+        // origin -> (2, 0, 1)
+        assert!((atoms[3].x - 2.0).abs() < 1e-9, "x={}", atoms[3].x);
+        assert!((atoms[3].y - 0.0).abs() < 1e-9, "y={}", atoms[3].y);
+        assert!((atoms[3].z - 1.0).abs() < 1e-9, "z={}", atoms[3].z);
+    }
+
+    #[test]
+    fn test_rotate_endpoint_preserves_bond_length() {
+        let mut atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", 3.0, 0.0, 0.0),
+        ];
+        let mut state = BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0],
+            vec![1, 2],
+            false,
+            0.0,
+        );
+        let original_length = state.bond_length;
+
+        rotate_endpoint(&mut atoms, &mut state, Side::B, 0.3);
+
+        // Bond length preserved
+        assert!(
+            (state.bond_length - original_length).abs() < 1e-9,
+            "bond length changed: {} -> {}",
+            original_length,
+            state.bond_length,
+        );
+
+        // Pivot atom (side A endpoint) unchanged
+        assert!((atoms[0].x - 0.0).abs() < 1e-9);
+        assert!((atoms[0].y - 0.0).abs() < 1e-9);
+        assert!((atoms[0].z - 0.0).abs() < 1e-9);
     }
 }
