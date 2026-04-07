@@ -3,6 +3,7 @@ mod render;
 mod export;
 mod frame_nav;
 mod bond_ops;
+mod manip_ops;
 mod mode_ops;
 pub mod event_loop;
 

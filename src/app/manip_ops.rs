@@ -1,0 +1,69 @@
+use super::*;
+
+impl AppState {
+    pub(super) fn enter_bond_manip(&mut self) {
+        if self.manip.is_some() {
+            self.request_manip_confirm();
+            return;
+        }
+        if self.selection.selected_bonds.len() != 1 {
+            if self.selection.selected_bonds.is_empty() {
+                self.messages.info("Select a bond first, then press E");
+            } else {
+                self.messages.info("Select exactly one bond for manipulation");
+            }
+            return;
+        }
+        let (a, b) = self.selection.selected_bonds[0];
+        if crate::chem::cycle_detection::bond_is_in_cycle(&self.doc.molecule.bond_matrix, a, b) {
+            self.messages.info("Ring bonds cannot be manipulated");
+            return;
+        }
+        let frags = crate::chem::cycle_detection::split_fragments_across_bond(
+            &self.doc.molecule.bond_matrix, a, b,
+        );
+        let (frag_a, frag_b) = match frags {
+            Some(f) => f,
+            None => {
+                self.messages.info("Cannot split molecule across this bond");
+                return;
+            }
+        };
+        let state = BondManipState::new(
+            (a, b),
+            &self.doc.molecule.atoms,
+            frag_a,
+            frag_b,
+            true,
+            10.0,
+        );
+        self.manip = Some(state);
+        self.messages.info("Bond manipulation mode \u{2014} drag atoms to edit geometry");
+        self.needs_redraw = true;
+    }
+
+    pub(super) fn request_manip_confirm(&mut self) {
+        if let Some(ref mut manip) = self.manip {
+            manip.confirming = true;
+            self.messages.info("Apply changes? (y/n)");
+            self.needs_redraw = true;
+        }
+    }
+
+    pub(super) fn confirm_bond_manip(&mut self) {
+        self.manip = None;
+        self.refresh_snapshot();
+        self.messages.info("Geometry changes applied");
+        self.needs_redraw = true;
+    }
+
+    pub(super) fn cancel_bond_manip(&mut self) {
+        if let Some(ref manip) = self.manip {
+            manip.restore_snapshot(&mut self.doc.molecule.atoms);
+        }
+        self.manip = None;
+        self.refresh_snapshot();
+        self.messages.info("Geometry changes reverted");
+        self.needs_redraw = true;
+    }
+}

@@ -348,12 +348,11 @@ impl AppState {
             }
             Command::Quit | Command::Redraw => {}
 
-            // Bond manipulation mode — handled by bond_manip module (not yet wired)
-            Command::EnterBondManip
-            | Command::ExitBondManip
-            | Command::CancelBondManip
-            | Command::ConfirmBondManip
-            | Command::DenyBondManip => {}
+            Command::EnterBondManip => { self.enter_bond_manip(); }
+            Command::ExitBondManip => { self.request_manip_confirm(); }
+            Command::CancelBondManip => { self.cancel_bond_manip(); }
+            Command::ConfirmBondManip => { self.confirm_bond_manip(); }
+            Command::DenyBondManip => { self.cancel_bond_manip(); }
         }
     }
 }
