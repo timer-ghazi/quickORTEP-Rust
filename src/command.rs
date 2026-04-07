@@ -51,6 +51,13 @@ pub enum Command {
     ToggleBondPropagation,
     ClearBondEdits,
 
+    // Bond manipulation mode
+    EnterBondManip,
+    ExitBondManip,
+    CancelBondManip,
+    ConfirmBondManip,
+    DenyBondManip,
+
     // Display
     ToggleGrid,
     ToggleAxes,

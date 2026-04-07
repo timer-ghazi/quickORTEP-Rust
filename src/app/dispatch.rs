@@ -347,6 +347,13 @@ impl AppState {
                 self.needs_redraw = true;
             }
             Command::Quit | Command::Redraw => {}
+
+            // Bond manipulation mode — handled by bond_manip module (not yet wired)
+            Command::EnterBondManip
+            | Command::ExitBondManip
+            | Command::CancelBondManip
+            | Command::ConfirmBondManip
+            | Command::DenyBondManip => {}
         }
     }
 }

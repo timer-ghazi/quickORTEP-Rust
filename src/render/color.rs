@@ -43,6 +43,16 @@ impl Color {
         0.299 * self.r as f64 + 0.587 * self.g as f64 + 0.114 * self.b as f64
     }
 
+    /// Dim the color by a factor (0.0 = black, 1.0 = unchanged).
+    pub fn dim(self, factor: f64) -> Color {
+        let factor = factor.clamp(0.0, 1.0);
+        Color {
+            r: (self.r as f64 * factor) as u8,
+            g: (self.g as f64 * factor) as u8,
+            b: (self.b as f64 * factor) as u8,
+        }
+    }
+
     pub const BLACK: Color = Color::new(0, 0, 0);
     pub const WHITE: Color = Color::new(255, 255, 255);
     pub const RED: Color = Color::new(255, 0, 0);
@@ -98,5 +108,20 @@ mod tests {
         assert!((Color::WHITE.luminance() - 255.0).abs() < 0.1);
         assert!((Color::BLACK.luminance() - 0.0).abs() < 0.1);
         assert!((Color::RED.luminance() - 76.245).abs() < 0.1);
+    }
+
+    #[test]
+    fn test_dim() {
+        let c = Color::new(200, 100, 50);
+        let d = c.dim(0.5);
+        assert_eq!(d.r, 100);
+        assert_eq!(d.g, 50);
+        assert_eq!(d.b, 25);
+    }
+
+    #[test]
+    fn test_dim_clamps() {
+        assert_eq!(Color::WHITE.dim(0.0), Color::BLACK);
+        assert_eq!(Color::RED.dim(1.0), Color::RED);
     }
 }
