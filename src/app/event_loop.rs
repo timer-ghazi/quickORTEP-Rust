@@ -20,38 +20,139 @@ pub fn run(mut app: AppState, mut window: X11Backend) {
                 Event::KeyPress(ref e) => {
                     let shift = e.state.contains(KeyButMask::SHIFT);
                     let keysym = window.keycode_to_keysym(e.detail, shift);
-                    if let Some(cmd) = keyboard::keysym_to_command(
-                        keysym, shift,
-                        app.config.rotation_increment_deg,
-                        app.config.pan_increment,
-                        app.config.key_zoom_factor,
-                    ) {
-                        if matches!(cmd, Command::Quit) {
-                            return;
+
+                    // In manipulation mode, route keys to manip handler
+                    if let Some(ref manip) = app.manip {
+                        let confirming = manip.confirming;
+                        if let Some(cmd) = keyboard::keysym_to_manip_command(keysym, confirming) {
+                            app.dispatch(cmd);
                         }
-                        app.dispatch(cmd);
+                    } else {
+                        if let Some(cmd) = keyboard::keysym_to_command(
+                            keysym, shift,
+                            app.config.rotation_increment_deg,
+                            app.config.pan_increment,
+                            app.config.key_zoom_factor,
+                        ) {
+                            if matches!(cmd, Command::Quit) {
+                                return;
+                            }
+                            app.dispatch(cmd);
+                        }
                     }
                 }
                 Event::ButtonPress(ref e) => {
-                    let shift = e.state.contains(KeyButMask::SHIFT);
-                    if let Some(cmd) = mouse::handle_button_press(
-                        &mut mouse_state, e.event_x, e.event_y, e.detail, shift,
-                        app.config.mouse_zoom_factor,
-                    ) {
-                        app.dispatch(cmd);
+                    if app.manip.is_some() {
+                        let shift = e.state.contains(KeyButMask::SHIFT);
+
+                        // Scroll wheel zoom still works in manip mode
+                        match e.detail {
+                            4 => {
+                                app.dispatch(Command::Zoom { factor: app.config.mouse_zoom_factor });
+                                continue;
+                            }
+                            5 => {
+                                app.dispatch(Command::Zoom { factor: 1.0 / app.config.mouse_zoom_factor });
+                                continue;
+                            }
+                            _ => {}
+                        }
+
+                        // Check if we're in confirmation state — ignore mouse in that case
+                        let confirming = app.manip.as_ref().map_or(false, |m| m.confirming);
+                        if confirming {
+                            continue;
+                        }
+
+                        // Hit-test and classify gesture
+                        let hit = selection::hit_test(
+                            e.event_x as f64,
+                            e.event_y as f64,
+                            &app.zobjects,
+                            3.0,
+                        );
+
+                        let classification = {
+                            let manip = app.manip.as_ref().unwrap();
+                            bond_manip::classify_gesture(
+                                &hit,
+                                e.detail,
+                                manip,
+                                &app.doc.molecule.bond_matrix,
+                            )
+                        };
+
+                        if let Some((gesture, side, substituent)) = classification {
+                            let manip = app.manip.as_mut().unwrap();
+                            manip.gesture = gesture;
+                            manip.dragged_side = side;
+                            manip.dragged_substituent = substituent;
+                        }
+
+                        // Track mouse state for drag handling
+                        mouse_state.dragging = true;
+                        mouse_state.press_x = e.event_x;
+                        mouse_state.press_y = e.event_y;
+                        mouse_state.last_x = e.event_x;
+                        mouse_state.last_y = e.event_y;
+                        mouse_state.button = e.detail;
+                        mouse_state.shift = shift;
+                        mouse_state.moved = false;
+                    } else {
+                        let shift = e.state.contains(KeyButMask::SHIFT);
+                        if let Some(cmd) = mouse::handle_button_press(
+                            &mut mouse_state, e.event_x, e.event_y, e.detail, shift,
+                            app.config.mouse_zoom_factor,
+                        ) {
+                            app.dispatch(cmd);
+                        }
                     }
                 }
                 Event::ButtonRelease(_) => {
-                    if let Some(cmd) = mouse::handle_button_release(&mut mouse_state) {
-                        app.dispatch(cmd);
+                    if app.manip.is_some() {
+                        if let Some(ref mut manip) = app.manip {
+                            manip.gesture = bond_manip::GestureMode::None;
+                        }
+                        mouse_state.dragging = false;
+                    } else {
+                        if let Some(cmd) = mouse::handle_button_release(&mut mouse_state) {
+                            app.dispatch(cmd);
+                        }
                     }
                 }
                 Event::MotionNotify(ref e) => {
-                    if let Some(cmd) = mouse::handle_motion(
-                        &mut mouse_state, e.event_x, e.event_y,
-                        app.config.mouse_rotation_sensitivity,
-                    ) {
-                        app.dispatch(cmd);
+                    if app.manip.is_some() && mouse_state.dragging {
+                        let dx = (e.event_x - mouse_state.last_x) as f64;
+                        let dy = (e.event_y - mouse_state.last_y) as f64;
+                        mouse_state.last_x = e.event_x;
+                        mouse_state.last_y = e.event_y;
+
+                        if dx.abs() < 0.5 && dy.abs() < 0.5 {
+                            continue;
+                        }
+
+                        // Take manip out to work around borrow checker
+                        let mut manip = app.manip.take().unwrap();
+                        let changed = bond_manip::process_drag(
+                            &mut app.doc.molecule.atoms,
+                            &mut manip,
+                            dx, dy,
+                            app.config.mouse_rotation_sensitivity,
+                            &app.doc.molecule.bond_matrix,
+                        );
+                        app.manip = Some(manip);
+
+                        if changed {
+                            app.refresh_snapshot();
+                            app.needs_redraw = true;
+                        }
+                    } else {
+                        if let Some(cmd) = mouse::handle_motion(
+                            &mut mouse_state, e.event_x, e.event_y,
+                            app.config.mouse_rotation_sensitivity,
+                        ) {
+                            app.dispatch(cmd);
+                        }
                     }
                 }
                 Event::Expose(_) => {

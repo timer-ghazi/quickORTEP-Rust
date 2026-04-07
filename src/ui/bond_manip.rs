@@ -284,6 +284,97 @@ pub fn rotate_endpoint(
 }
 
 // ---------------------------------------------------------------------------
+// Gesture classification and drag processing
+// ---------------------------------------------------------------------------
+
+use crate::ui::selection;
+
+/// Classify a mouse hit into a gesture mode, side, and optional substituent.
+///
+/// Returns `None` if the hit does not correspond to a valid manipulation
+/// gesture for the given bond manipulation state.
+pub fn classify_gesture(
+    hit: &Option<selection::HitResult>,
+    button: u8,
+    state: &BondManipState,
+    bond_matrix: &[Vec<f64>],
+) -> Option<(GestureMode, Side, Option<usize>)> {
+    let hit = hit.as_ref()?;
+    match hit {
+        selection::HitResult::Bond(a1, a2) => {
+            let (ba, bb) = state.bond;
+            if (*a1 == ba && *a2 == bb) || (*a1 == bb && *a2 == ba) {
+                Some((GestureMode::RotatePlane, Side::A, None))
+            } else {
+                None
+            }
+        }
+        selection::HitResult::Atom(idx) => {
+            let (ba, bb) = state.bond;
+            if *idx == ba {
+                match button {
+                    1 => Some((GestureMode::RotateEndpoint, Side::A, None)),
+                    3 => Some((GestureMode::StretchBond, Side::A, None)),
+                    _ => None,
+                }
+            } else if *idx == bb {
+                match button {
+                    1 => Some((GestureMode::RotateEndpoint, Side::B, None)),
+                    3 => Some((GestureMode::StretchBond, Side::B, None)),
+                    _ => None,
+                }
+            } else if button == 1 && bond_matrix.len() > *idx {
+                if bond_matrix[*idx][ba] > 0.0 {
+                    Some((GestureMode::TwistTorsion, Side::A, Some(*idx)))
+                } else if bond_matrix[*idx][bb] > 0.0 {
+                    Some((GestureMode::TwistTorsion, Side::B, Some(*idx)))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Process a drag event in manipulation mode. Returns `true` if atoms changed.
+pub fn process_drag(
+    atoms: &mut [Atom],
+    state: &mut BondManipState,
+    dx: f64,
+    dy: f64,
+    sensitivity: f64,
+    _bond_matrix: &[Vec<f64>],
+) -> bool {
+    match state.gesture {
+        GestureMode::None => false,
+        GestureMode::RotatePlane => {
+            let dphi = dy * sensitivity * 0.02;
+            state.rotate_plane(dphi);
+            true
+        }
+        GestureMode::RotateEndpoint => {
+            let dangle = dx * sensitivity * 0.02;
+            rotate_endpoint(atoms, state, state.dragged_side, dangle);
+            state.refresh_bond(atoms);
+            true
+        }
+        GestureMode::StretchBond => {
+            let delta = dx * sensitivity * 0.01;
+            stretch_bond(atoms, state, state.dragged_side, delta);
+            state.refresh_bond(atoms);
+            true
+        }
+        GestureMode::TwistTorsion => {
+            let dtheta = dx * sensitivity * 0.02;
+            twist_torsion(atoms, state, state.dragged_side, dtheta);
+            true
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -635,5 +726,88 @@ mod tests {
         assert!((atoms[0].x - 0.0).abs() < 1e-9);
         assert!((atoms[0].y - 0.0).abs() < 1e-9);
         assert!((atoms[0].z - 0.0).abs() < 1e-9);
+    }
+
+    // ----- Task 8 tests: classify_gesture -----
+
+    fn make_test_state() -> BondManipState {
+        // Bond 0-1, atom 2 bonded to 0, atom 3 bonded to 1
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("O", 2.0, 0.0, 0.0),
+            Atom::new("H", -1.0, 0.0, 0.0),
+            Atom::new("H", 3.0, 0.0, 0.0),
+        ];
+        BondManipState::new(
+            (0, 1),
+            &atoms,
+            vec![0, 2],
+            vec![1, 3],
+            false,
+            0.0,
+        )
+    }
+
+    fn make_test_bond_matrix() -> Vec<Vec<f64>> {
+        // 0-1, 0-2, 1-3
+        let mut m = vec![vec![0.0; 4]; 4];
+        m[0][1] = 1.0; m[1][0] = 1.0;
+        m[0][2] = 1.0; m[2][0] = 1.0;
+        m[1][3] = 1.0; m[3][1] = 1.0;
+        m
+    }
+
+    #[test]
+    fn test_classify_bond_hit_rotate_plane() {
+        let state = make_test_state();
+        let bm = make_test_bond_matrix();
+        let hit = Some(selection::HitResult::Bond(0, 1));
+        let result = classify_gesture(&hit, 1, &state, &bm);
+        assert!(matches!(result, Some((GestureMode::RotatePlane, Side::A, None))));
+    }
+
+    #[test]
+    fn test_classify_endpoint_a_left_click_rotate() {
+        let state = make_test_state();
+        let bm = make_test_bond_matrix();
+        let hit = Some(selection::HitResult::Atom(0));
+        let result = classify_gesture(&hit, 1, &state, &bm);
+        assert!(matches!(result, Some((GestureMode::RotateEndpoint, Side::A, None))));
+    }
+
+    #[test]
+    fn test_classify_endpoint_b_right_click_stretch() {
+        let state = make_test_state();
+        let bm = make_test_bond_matrix();
+        let hit = Some(selection::HitResult::Atom(1));
+        let result = classify_gesture(&hit, 3, &state, &bm);
+        assert!(matches!(result, Some((GestureMode::StretchBond, Side::B, None))));
+    }
+
+    #[test]
+    fn test_classify_substituent_bonded_to_b_twist() {
+        let state = make_test_state();
+        let bm = make_test_bond_matrix();
+        // Atom 3 is bonded to atom 1 (endpoint B)
+        let hit = Some(selection::HitResult::Atom(3));
+        let result = classify_gesture(&hit, 1, &state, &bm);
+        assert!(matches!(result, Some((GestureMode::TwistTorsion, Side::B, Some(3)))));
+    }
+
+    #[test]
+    fn test_classify_no_hit_returns_none() {
+        let state = make_test_state();
+        let bm = make_test_bond_matrix();
+        let result = classify_gesture(&None, 1, &state, &bm);
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_classify_unrelated_bond_returns_none() {
+        let state = make_test_state();
+        let bm = make_test_bond_matrix();
+        let hit = Some(selection::HitResult::Bond(2, 3));
+        let result = classify_gesture(&hit, 1, &state, &bm);
+        assert!(result.is_none());
     }
 }
