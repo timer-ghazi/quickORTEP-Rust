@@ -29,6 +29,7 @@ pub(super) use crate::render::effects::Effects3DMode;
 pub(super) use crate::render::fog::{self, FogState};
 pub(super) use crate::chem::normal_modes::FrequencyData;
 pub(super) use crate::ui::bond_edit::BondEdit;
+pub(super) use crate::ui::bond_manip::{self, BondManipState};
 pub(super) use crate::ui::graph::{self, GraphMode, GraphState};
 pub(super) use crate::ui::hud;
 pub(super) use crate::ui::message::MessagePanel;
@@ -66,6 +67,7 @@ pub struct AppState {
     pub show_grid: bool,
     pub show_axes: bool,
     pub mode_viewer: ModeViewerState,
+    pub manip: Option<BondManipState>,
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
@@ -125,6 +127,7 @@ impl AppState {
             show_grid: true,
             show_axes: false,
             mode_viewer: ModeViewerState::default(),
+            manip: None,
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),

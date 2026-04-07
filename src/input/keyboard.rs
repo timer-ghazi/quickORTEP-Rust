@@ -46,6 +46,7 @@ pub fn keysym_to_command(
     const XK_T_LOWER: u32 = 0x74;
     const XK_S: u32 = 0x73;
     const XK_X: u32 = 0x78;
+    const XK_E_LOWER: u32 = 0x65;
     const XK_B_LOWER: u32 = 0x62;
     const XK_B_UPPER: u32 = 0x42;
     const XK_P_UPPER: u32 = 0x50;
@@ -123,6 +124,7 @@ pub fn keysym_to_command(
         XK_X => Some(Command::ExportXyz),
         XK_W => Some(Command::ExportGraphData),
 
+        XK_E_LOWER => Some(Command::EnterBondManip),
         XK_B_LOWER => Some(Command::CycleBondType),
         XK_B_UPPER => Some(Command::ToggleBond),
         XK_P_UPPER => Some(Command::ToggleBondPropagation),
@@ -144,6 +146,30 @@ pub fn keysym_to_command(
         XK_4 => Some(Command::AnimationAmplitudeDown),
         XK_5 => Some(Command::AnimationAmplitudeUp),
 
+        _ => None,
+    }
+}
+
+/// Key handling for bond manipulation mode.
+///
+/// When `confirming` is true, only Y/N/Escape are recognised.
+/// Otherwise, E exits (with confirm prompt) and Escape cancels.
+pub fn keysym_to_manip_command(keysym: u32, confirming: bool) -> Option<Command> {
+    const XK_E_LOWER: u32 = 0x65;
+    const XK_Y_LOWER: u32 = 0x79;
+    const XK_N_LOWER: u32 = 0x6e;
+    const XK_ESCAPE: u32 = 0xff1b;
+
+    if confirming {
+        return match keysym {
+            XK_Y_LOWER => Some(Command::ConfirmBondManip),
+            XK_N_LOWER | XK_ESCAPE => Some(Command::DenyBondManip),
+            _ => None,
+        };
+    }
+    match keysym {
+        XK_E_LOWER => Some(Command::ExitBondManip),
+        XK_ESCAPE => Some(Command::CancelBondManip),
         _ => None,
     }
 }
@@ -209,5 +235,35 @@ mod tests {
     fn test_arrow_keys() {
         assert!(matches!(keysym_to_command(0xff51, false, 5.0, 10.0, 1.05), Some(Command::Rotate { axis: Axis::Y, .. })));
         assert!(matches!(keysym_to_command(0xff51, true, 5.0, 10.0, 1.05), Some(Command::Pan { .. })));
+    }
+
+    #[test]
+    fn test_bond_manip_key() {
+        assert!(matches!(keysym_to_command(0x65, false, 5.0, 10.0, 1.05), Some(Command::EnterBondManip)));
+    }
+
+    #[test]
+    fn test_manip_mode_e_exits() {
+        assert!(matches!(keysym_to_manip_command(0x65, false), Some(Command::ExitBondManip)));
+    }
+
+    #[test]
+    fn test_manip_mode_escape_cancels() {
+        assert!(matches!(keysym_to_manip_command(0xff1b, false), Some(Command::CancelBondManip)));
+    }
+
+    #[test]
+    fn test_manip_confirm_y() {
+        assert!(matches!(keysym_to_manip_command(0x79, true), Some(Command::ConfirmBondManip)));
+    }
+
+    #[test]
+    fn test_manip_confirm_n() {
+        assert!(matches!(keysym_to_manip_command(0x6e, true), Some(Command::DenyBondManip)));
+    }
+
+    #[test]
+    fn test_manip_mode_ignores_other_keys() {
+        assert!(keysym_to_manip_command(0x68, false).is_none());
     }
 }
