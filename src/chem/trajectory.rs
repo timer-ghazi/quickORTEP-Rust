@@ -102,25 +102,25 @@ impl Trajectory {
             .collect()
     }
 
-    /// Index of the frame with the lowest energy.
+    /// Index of the frame with the lowest energy (non-finite energies ignored).
     pub fn min_energy_frame(&self) -> Option<usize> {
         self.metadata
             .energies
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| e.map(|val| (i, val)))
-            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            .filter_map(|(i, e)| e.filter(|v| v.is_finite()).map(|val| (i, val)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
     }
 
-    /// Index of the frame with the highest energy.
+    /// Index of the frame with the highest energy (non-finite energies ignored).
     pub fn max_energy_frame(&self) -> Option<usize> {
         self.metadata
             .energies
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| e.map(|val| (i, val)))
-            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            .filter_map(|(i, e)| e.filter(|v| v.is_finite()).map(|val| (i, val)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
     }
 
@@ -235,7 +235,7 @@ fn parse_xyz_frame(
 
     let comment = lines[1].to_string();
 
-    if lines.len() < 2 + atom_count {
+    if lines.len() - 2 < atom_count {
         return Err(format!(
             "Frame {} claims {} atoms but has only {} atom lines",
             frame_index,
@@ -382,6 +382,25 @@ mod tests {
         let traj = load_test_trajectory("trajectory.xyz");
         assert_eq!(traj.min_energy_frame(), Some(1)); // -76.05 is lowest
         assert_eq!(traj.max_energy_frame(), Some(0)); // -76.0 is highest
+    }
+
+    #[test]
+    fn test_min_max_energy_frame_ignore_non_finite() {
+        let mut meta = TrajectoryMetadata::new("xyz");
+        meta.energies = vec![Some(f64::NAN), Some(-2.0), None, Some(f64::INFINITY), Some(-1.0), Some(f64::NEG_INFINITY)];
+        let traj = Trajectory::new(vec![String::new(); 6], meta, "x.xyz");
+        assert_eq!(traj.min_energy_frame(), Some(1));
+        assert_eq!(traj.max_energy_frame(), Some(4));
+        let mut meta = TrajectoryMetadata::new("xyz");
+        meta.energies = vec![Some(f64::NAN)];
+        let traj = Trajectory::new(vec![String::new()], meta, "x.xyz");
+        assert_eq!(traj.min_energy_frame(), None);
+    }
+
+    #[test]
+    fn test_huge_atom_count_is_an_error_not_a_panic() {
+        let frame = format!("{}\ncomment\nH 0 0 0", usize::MAX);
+        assert!(parse_xyz_frame(&frame, 0, "x.xyz", None).is_err());
     }
 
     #[test]
