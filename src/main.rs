@@ -1,9 +1,17 @@
 fn main() {
+    // Headless CLI (`render`, `info`, `--help`, `--version`): never touches X11.
+    // Decided on the raw OS arguments, so a non-UTF-8 argument cannot panic here.
+    let first = std::env::args_os().nth(1);
+    if first.as_deref().and_then(|a| a.to_str()).is_some_and(quickortep::headless::cli::is_headless_command) {
+        std::process::exit(quickortep::headless::cli::run(std::env::args_os().collect()));
+    }
+
     let args: Vec<String> = std::env::args().collect();
 
     if args.len() < 2 {
-        println!("quickORTEP v0.1.0");
+        println!("quickORTEP v{}", env!("CARGO_PKG_VERSION"));
         println!("Usage: quickortep <file.xyz>");
+        println!("       quickortep render|info ...   (headless; see quickortep --help)");
         std::process::exit(0);
     }
 

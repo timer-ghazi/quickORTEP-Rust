@@ -1,13 +1,16 @@
 [package]
 name = "quickortep"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [dependencies]
 nalgebra = "0.33"
-x11rb = { version = "0.13", features = ["allow-unsafe-code"] }
+x11rb = "0.13"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+clap = { version = "4.6.10", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

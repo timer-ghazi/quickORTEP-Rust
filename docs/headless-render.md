@@ -1,0 +1,526 @@
+# Headless rendering (`quickortep render`, `quickortep info`)
+
+Reference for the non-interactive mode of quickORTEP: what it does, the exact
+command-line contract, and the conventions it guarantees. It exists so that
+scripts and AI agents can produce figures in the quickORTEP style (SVG and PNG)
+without a display.
+
+`quickortep <file>` still opens the interactive X11 viewer, unchanged. The
+headless commands never connect to X11.
+
+Text marked **[impl]** was added or changed while implementing version 0.2.0,
+so that this document and the program agree; the section "Changes made during
+implementation" at the end lists every such point.
+
+## Principles
+
+1. **One renderer.** Headless output goes through the same code as the viewer:
+   `render::molecule_renderer::render` -> z-sorted `ZObject`s ->
+   `molecule_renderer::draw_all` on a `Canvas`. Style code is never duplicated
+   in the headless module; fog, 3D effects, labels and selection rings call the
+   shared functions.
+2. **PNG is the SVG, rasterised.** The PNG is produced in-process from the very
+   SVG string that is written to disk (resvg), so raster and vector output are
+   the same picture at any resolution.
+3. **Deterministic.** The same inputs and flags give byte-identical SVG. No
+   timestamps, no random ids, no dependence on the current directory unless a
+   config file is found there (and that is reported).
+4. **Machine-readable.** stdout carries one JSON summary; diagnostics go to
+   stderr; exit status is 0 on success, 2 on usage errors, 1 on anything else.
+   **[impl]** "Usage error" covers arguments that are malformed or contradict
+   each other, and arguments that do not fit the input: an atom or frame number
+   out of range, `min`/`max` on a file without energies, `--mode` on a frame
+   without frequency data, an unsupported file type, two outputs that are the
+   same file, an output that is a file the run reads (an input or the config
+   file), a value outside its accepted range, a drawing that would exceed
+   20000 px, a normal mode with no arrow long enough to draw. Exit status 1
+   means an input cannot be read or parsed (also: a non-finite coordinate in
+   the drawn frame, a normal mode whose displacements are all zero or whose
+   wavenumber is not a number), a config value would break rendering, an
+   output cannot be written (a destination is a directory, a parent is a
+   file), or rendering failed. **[impl, changed]** All or nothing: every output
+   is produced in memory and every destination checked before anything is
+   written; the files are then written to temporary files next to their
+   destinations and renamed into place only when all of them are written, so a
+   failed run replaces no existing file (temporary files and directories the
+   run created are removed). The one remaining window is a failure of the
+   final renames themselves, after some have succeeded. Warnings are printed
+   on stderr as well as in the summary (for `render` and `info`), so `--quiet`
+   does not hide them. No number in the summary or the layout JSON is ever
+   non-finite; where the contract says `null`, that is the only stand-in.
+5. **Right-handed.** A rendered molecule is the molecule, never its mirror
+   image (see "Camera and handedness").
+
+## Commands
+
+```
+quickortep render [OPTIONS] <INPUT>...
+quickortep info   [--frame SPEC] <INPUT>
+quickortep --help | --version
+quickortep docs              # [impl] prints this document
+quickortep <file>            # interactive viewer (unchanged)
+```
+
+**[impl]** `quickortep docs` prints this document (it is compiled into the
+binary, so the contract travels with the program). `-h` and `-V` are accepted
+as short forms of `--help` and
+`--version`; `quickortep render --help` and `quickortep info --help` describe
+every flag with its default. `quickortep` with no arguments prints a short
+usage that now names the headless commands.
+
+### Inputs and frames
+
+`<INPUT>` is a structure file: `.xyz` / `.trj` (single or multi-frame),
+Gaussian `.log` / `.out`, ORCA `.out`. Append `@SPEC` to pick a frame of that
+input; `--frame SPEC` sets the default for inputs without one.
+
+`SPEC` is a 1-based frame number, or `first`, `last` (default, as in the
+viewer), `min`, `max` (lowest / highest energy frame; an error if the file has
+no energies).
+
+**[impl]** `@` is split at the last `@` when what follows is a valid `SPEC`.
+An argument that names an existing file as a whole is always a file name, and
+`file@...` where `file` exists but the suffix is not a valid `SPEC`
+(`irc.xyz@0`) is a usage error that says which forms are accepted.
+
+**[impl]** Energies of XYZ / TRJ frames come from the comment line: `E` or
+`Energy` (any case, as a whole word) followed by a number, optionally with
+`=` between them, anywhere in the line, with any spacing and with commas or
+semicolons around (`E= -1107.05 coord= 25.38`, `E = -2.0`, `Energy =-1.0`,
+`step 2, Energy=-1.0, done`, `E -4.5;`; ORCA trajectories: `Coordinates from
+ORCA-job name E -4537.667133152314`), or a comment that is just a number.
+Other words ending in e/E are not keys. Non-finite energies and wavenumbers,
+from any parser (XYZ, Gaussian, ORCA), count as absent: they are not
+`available` in `info`, not candidates for `@min`/`@max`, and `energy_hartree`
+is `null`. A drawn frame with a non-finite coordinate (NaN, inf) is an error
+(exit 1).
+
+The same file may be given several times with different frames:
+`irc.xyz@first irc.xyz@max irc.xyz@last`.
+
+Atom numbers are **1-based everywhere** (flags, labels, JSON), in file order,
+as in the viewer's labels.
+
+### Output
+
+| Flag | Meaning |
+|------|---------|
+| `-o, --output PATH` | Output file; repeatable. The extension selects the format: `.svg` or `.png`. Placeholders: `{n}` (1-based position of the input), `{name}` (input file stem), `{frame}` (1-based frame number). **[impl, changed]** With several inputs any path is accepted whose expansions all differ (so `irc-{frame}.svg` works when the frames differ); a path that two inputs would both write is a usage error whose message names the inputs and the placeholders. Parent directories are created. At least one `-o` is required. **[impl, changed]** Destinations are compared by file identity, not as strings: a path is resolved as the system will resolve it when writing (symlinks first, then `..`; parts that do not exist yet are collapsed as plain directories), and an existing file is identified by device and inode, so symlinks and hard links are recognised; a file that does not exist yet is identified by its resolved path, case-folded on macOS. Two outputs that are the same file (e.g. `-o d/a.svg --meta d/./a.svg`, `{name}` alone with the same file given twice, or `A.svg` and `a.svg` on macOS) and an output that is a file the run reads (an input structure, or the config file that was loaded) are usage errors, and nothing is written. An unknown placeholder such as `{m}` is a usage error. |
+| `--meta PATH` | Also write the full layout JSON (per-atom and per-bond pixel geometry, see below). Same placeholders as `-o`. |
+| `--png-scale F` | PNG pixels per SVG unit (default 2). **[impl]** Each side of a PNG may be at most 30000 px and its area at most 400 million pixels; a larger PNG is a usage error. |
+| `--png-width N` | PNG width in pixels; overrides `--png-scale`. **[impl]** 1 to 30000. With several inputs every PNG gets this width, so PNGs of different canvas widths no longer share one scale (their SVGs still do). |
+| `--transparent` | No background rectangle (PNG gets an alpha channel). Fog still fades towards the theme's background colour. **[impl]** Without `--transparent` the whole PNG is filled with the background colour before the SVG is drawn on it, so every pixel is opaque at any `--png-scale`. |
+| `-q, --quiet` | Do not print the JSON summary. **[impl]** short form `-q` added. |
+
+**[impl]** Labels in a PNG are rasterised with a system monospace font (the
+first found of Menlo, DejaVu Sans Mono, Liberation Mono, Courier New,
+Consolas, Courier, else any monospaced face); system fonts are loaded only
+when the SVG contains text. The SVG itself names `font-family="monospace"`, so
+the PNG of a labelled figure can differ slightly between machines while the
+SVG does not.
+
+### Canvas and scale
+
+All inputs of one call are drawn at **one scale** (pixels per Angstrom).
+
+| Flag | Meaning |
+|------|---------|
+| `--fit WxH` | Default mode, default `800x800`. The scale is the largest at which every structure fits in `WxH` with padding; each canvas is then cropped to its own content plus padding. **[impl]** Giving `--fit` together with `--size` or `--scale` is a usage error. Each side 16 to 20000 px. A fitted scale is at most 10000 px/Angstrom, and a fitted canvas never exceeds `WxH`. |
+| `--size WxH` | Exact canvas for every output; content is centred, the scale is the largest at which every structure fits **[impl]** with `--pad` on every side. Each side 16 to 20000 px. |
+| `--scale S` | Fix the scale to `S` px/Angstrom instead of computing it (use it to keep separately rendered figures on one scale). With `--size`, content that overflows produces a warning. **[impl]** Without `--size`, each canvas is cropped to its content plus padding at that scale. `S` must be greater than 0 and at most 10000. **[impl, added]** In any mode, a drawing whose canvas would exceed 20000 px in either dimension (content plus padding) is a usage error. |
+| `--pad PX` | Padding around the content (default 16). **[impl]** 0 to 5000. |
+
+Sizes are in SVG user units (CSS pixels). Line widths follow the viewer's
+rules at the chosen scale, so a figure looks like the viewer at that zoom.
+
+**[impl]** The content is everything that is drawn: atoms with their outlines,
+bonds with their round caps, arrows, shadows, selection rings and labels. It is
+measured by drawing the figure on a measuring canvas with the same code that
+draws the SVG (a label counts as its drawn box). SVG coordinates, radii and
+stroke widths are written with 2 decimals, as in the layout JSON. A tight canvas is the content plus `PX` on every side, rounded
+up to whole pixels with the content centred, so the padding is the same on
+opposite sides. A computed scale is rounded **down** to 4 significant digits,
+so the reported `scale_px_per_angstrom` is exactly the scale used and passing
+it to `--scale` reproduces the figure.
+
+### Orientation
+
+The view of the **reference** structure (`--ref N`, default 1) is built from a
+base view plus rotations:
+
+| Flag | Meaning |
+|------|---------|
+| `--view auto` | Default. Principal axes of the heavy atoms (all atoms if fewer than 3 are heavy): largest extent horizontal, second vertical, smallest towards the viewer. Axis signs are fixed deterministically. **[impl]** Rule: along each of the two in-plane axes the third moment (skewness) of the atom positions is made positive; if it vanishes (a centrosymmetric arrangement) the first atom in file order that is off-centre along that axis is put on the positive side; the third axis is x × y. For a linear arrangement the vertical axis is arbitrary but fixed. "Heavy" means every element except H. |
+| `--view file` | The file's own axes: x right, y up, z towards the viewer. |
+| `--view-matrix a,b,c,d,e,f,g,h,i` | Explicit rotation, row-major: `camera = M * (r - centre)`. Must be a proper rotation (orthonormal, det +1). Every summary reports the matrix that was used, so a view can be reproduced exactly. Overrides `--view`. **[impl]** Accepted if orthonormal within 1e-6 and used exactly as given (not re-orthonormalised); the summary prints it at full precision. Cannot be combined with `--plane`. **[impl, added]** Any text with exactly 9 numbers separated by commas, whitespace and/or brackets is accepted, so the summary's `view_matrix` can be pasted as is, quoted: `--view-matrix '[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]'`. |
+| `--plane I,J,K[,...]` | Put the best plane through the listed atoms in the screen plane, with `I -> J` pointing right (which side faces the viewer: see the note below). Needs at least 3 atoms that are not collinear. Overrides `--view`. **[impl]** The atoms must be different, and K must not lie on the line I-J (the side would be undefined). |
+| `--rotate SPEC` | Extra rotations applied after the base view, in order, about the screen axes: comma-separated `x:DEG`, `y:DEG`, `z:DEG` about the screen axes (x right, y up, z towards the viewer; positive = counter-clockwise looking down the axis towards the origin). Repeatable. |
+
+**[impl]** `centre` is the unweighted centroid of all atoms of the structure
+being drawn. It does not change the picture (the canvas is placed around the
+drawn content); it only sets the zero of `depth` in the layout JSON.
+
+`--plane` note: the plane normal has two possible directions; the one chosen
+points to the side on which `K` (the third listed atom) appears
+counter-clockwise from `I -> J` as seen by the viewer. Use `--rotate y:180` to
+look from the other side.
+
+Other structures of the same call:
+
+- If a structure has the same number of atoms and the same elements in the
+  same order as the reference, it is superposed on the reference (Kabsch, no
+  reflection) and drawn in the reference's view. `--align-atoms LIST` restricts
+  the fit to those atoms; `--no-align` turns superposition off (the reference's
+  view matrix is then applied to the structure's own coordinates).
+  **[impl]** `--align-atoms` needs at least 3 atoms. The aligned structure's
+  `view_matrix` is the reference's matrix times the Kabsch rotation.
+- Otherwise it gets its own view by the same rule as the reference, and the
+  summary carries a warning. **[impl]** This also holds with `--no-align`.
+  "The same rule" is the same base view (`auto`, `file`, the same matrix, or
+  the plane through the same atom numbers) and the same `--rotate` list.
+
+`LIST` syntax, wherever atoms are listed: comma-separated 1-based numbers and
+ranges, e.g. `1,4-7,12`.
+
+### Camera and handedness
+
+The camera frame is right-handed: **x right, y up, z towards the viewer**.
+Atoms with larger camera z are drawn on top. This is checked by tests on the
+drawn output (which atom is on top, and where atoms land on screen), not on
+intermediate values.
+
+Implementation note: the shared renderer draws screen-y downwards and puts
+larger z on top, which by itself is a left-handed convention (the interactive
+Rust viewer currently shows mirror images; the Python original does not). The
+headless module therefore hands the renderer `(x, -y, z)` of the camera frame.
+This mapping lives in exactly one function,
+`headless::orient::camera_to_renderer`, and the handedness tests guard it if
+the renderer's convention is ever changed; normal-mode displacement vectors go
+through the same view rotation and the same mapping.
+
+**[impl]** Draw order at equal depth (shared renderer, `render::zobjects::z_sort`):
+depths are compared after rounding to 1e-6 Angstrom, and at equal depth bond
+segments are drawn first, then atoms, then arrowheads; remaining ties keep
+their order. So a planar molecule seen face-on, whose depths differ only by
+rounding noise, is always drawn the same way: the same structure given twice
+gives identical SVG and PNG files.
+
+### What is drawn
+
+| Flag | Meaning |
+|------|---------|
+| `--hydrogens all\|polar\|none` | Default `all`. `polar` hides hydrogens bonded to carbon only (and keeps any hydrogen named in `--bond` or taking part in a detected or requested non-covalent contact). `none` is the viewer's `d` toggle. **[impl]** Precisely: `polar` hides an H whose covalent neighbours (after `--bond` edits) are all carbon, at least one; it keeps an H named in any `--bond` item that applies to that input (whatever the kind, `none` included) and an H in a non-covalent contact that was detected (even if `--no-nci` then removes it) or is in the final bond set. `none` hides every H; a `--bond` to a hidden atom is not drawn and gives a warning. |
+| `--hide LIST` | Hide these atoms and their bonds. **[impl]** Repeatable. |
+| `--bond I-J[:KIND][@N]` | Set the bond between atoms I and J; repeatable, comma-separated lists allowed. `KIND` = `covalent` (default), `ts`, `nci`, `distance`, `none` (remove). Applied after automatic detection, in the order given. **[impl]** Edits go through the viewer's `BondEditTracker`, so a later item for the same pair replaces an earlier one. How the kinds look: `covalent` thick solid, `ts` thinner solid in the theme's TS colour, `nci` dashed, `distance` a thin line. **[impl, added]** `@N` applies the item to input N only (1-based position), `@1,3` to several; without `@` it applies to every input: `--bond 1-4:ts@2,3-17:ts@2` draws the TS bonds in the middle structure of a reactant / TS / product row only. `1-4@2` (default kind) works too. Inside a comma list a bare number after an `@` item adds an input to it (a bond always has a `-`); input ranges are not accepted. An input number out of range is a usage error. Atom numbers of an item are checked only against the inputs it applies to. |
+| `--no-nci` | Do not draw automatically detected non-covalent contacts (hydrogen bonds, sigma-hole contacts). Contacts requested with `--bond I-J:nci` are still drawn. |
+| `--mode N` | Draw the displacement vectors of normal mode N (1-based) if the file has frequency data for the frame (error otherwise). **[impl]** "For the frame" is strict: if the file's frequency data belong to another frame (Gaussian puts them on the last one), the error names that frame (`use calc.log@38`). The viewer instead falls back to any frame's data. **[impl, changed]** A mode is drawn only if at least one drawn atom gets an arrow; the renderer draws an atom's arrow when its drawn length, displacement x \|`--mode-scale`\|, is at least 0.001 Angstrom. Otherwise the run stops instead of writing a figure without arrows: all displacements zero (an output cut off before its normal-mode table parses this way) is exit 1; arrows too short is exit 2 with a hint to raise `--mode-scale`; only hidden atoms moving enough is exit 2. A mode whose wavenumber is not a number is exit 1. See also "Known limitations". |
+| `--mode-scale F` | Length factor for the vectors (default 1). **[impl]** It scales the arrow length only. **[impl, changed]** Its magnitude must be greater than 0 and at most 1000; a negative factor reverses the arrows (the phase of a mode is arbitrary). Arrowhead rule (shared renderer): an arrowhead points along its drawn shaft; its length is the configured `[vectors] arrowhead_length` in Angstrom, not multiplied by `F`; an arrow shorter than that gets a head of half its length; the head's width is its length times `arrowhead_width_ratio`, so a shortened head is also narrower (the Python original keeps the width when it shortens the head). |
+| `--labels [all\|LIST]` | Atom labels in the viewer's style (`C4`). Bare `--labels` means all drawn atoms. Meant for checking a view; finished figures usually take labels from `--meta` instead. **[impl]** Labels use the viewer's label style unchanged: text in the theme's HUD colour on a box of `RenderConfig::label_bg_color`: black on light grey (240,240,240) in the `print` and `light` themes, light text on dark grey (30,30,30) in the others. The box colour is not settable in the config file. |
+| `--select-atoms LIST`, `--select-bonds I-J,...` | Selection rings / highlighted bonds in the theme's selection colour, as in the viewer. **[impl]** Both repeatable; selecting a hidden atom, or a pair with no drawn bond, gives a warning. |
+
+**[impl]** `--labels 1-5` and `--labels=1-5` both work, as do `--fog 0.8` and
+`--fog=0.8`. A value is taken from the next word only if it is a valid value,
+so a bare `--labels` or `--fog` followed by an input file keeps its "no value"
+meaning.
+
+Bond detection and the non-covalent rules are the viewer's
+(`chem::bond_detection`, `chem::nci`); nothing is re-implemented.
+
+### Style
+
+| Flag | Meaning |
+|------|---------|
+| `--theme print\|light\|dark\|scifi\|matrix\|config` | Default `print` (white background, black outlines: what the viewer's `s` export uses). `config` takes the whole `[theme]` table of the config file, i.e. the viewer's own look. |
+| `--config PATH` | Use this `quickortep.toml`. Without it the viewer's search applies (`./quickortep.toml`, `~/.config/quickortep/config.toml`, next to the binary). **[impl]** A `--config` file that cannot be read or parsed is an error (exit 1); in the search, an unreadable or unparsable file is skipped, as in the viewer, with a warning in the summary. Cannot be combined with `--no-config`. |
+| `--no-config` | Ignore config files; built-in defaults only. |
+| `--fog [DENSITY]` | Depth fog (off by default). Bare `--fog` uses the configured density. |
+| `--effects off\|highlights\|shadows\|both` | 3D effects (default `off`). |
+
+Config handling: geometry and sizes (atoms, bonds, vectors, labels, fog
+density, shadows, highlights) always come from the config file when one is
+found. Its `[theme]` table (base theme and colour overrides) is used **only**
+with `--theme config`; with any named theme the colours are that theme's
+built-in ones. The summary reports which config file was used.
+
+**[impl]** Every number in the config file must be finite, and
+`[bonds.covalent] segment_length` must be at least 0.01 Angstrom (bonds are
+drawn as segments of that length); otherwise the run stops with exit 1 and a
+message naming the key. With `--theme config`, an unknown `[theme] base`
+falls back to `scifi`, as in the viewer, with a warning in the summary.
+
+## JSON summary (stdout)
+
+One JSON object, pretty-printed:
+
+```json
+{
+  "quickortep": "0.2.0",
+  "theme": "print",
+  "config": "defaults",
+  "scale_px_per_angstrom": 61.2,
+  "renders": [
+    {
+      "input": "ts.xyz",
+      "frame": 12,
+      "frame_count": 40,
+      "energy_hartree": -552.123456,
+      "atoms": 33,
+      "atoms_drawn": 20,
+      "bonds": {"covalent": 19, "ts": 2, "nci": 1, "distance": 0},
+      "canvas": [612, 418],
+      "outputs": [
+        {"path": "ts.svg", "format": "svg"},
+        {"path": "ts.png", "format": "png", "pixels": [1224, 836]}
+      ],
+      "meta": "ts.json",
+      "view_matrix": [[1,0,0],[0,1,0],[0,0,1]],
+      "aligned_to": null,
+      "align_rmsd_angstrom": null
+    }
+  ],
+  "warnings": []
+}
+```
+
+`energy_hartree`, `meta`, `aligned_to` and `align_rmsd_angstrom` are `null`
+when they do not apply. `aligned_to` is the 1-based position of the reference.
+`view_matrix` is the rotation actually applied to that structure's own
+coordinates (so it already includes the superposition), usable as
+`--view-matrix` with `--no-align`.
+
+**[impl]** Details:
+
+- `theme` is the `--theme` value (`config` for `--theme config`).
+- `config` is `defaults` when no file is used (also with `--no-config`),
+  otherwise the absolute path of the file used.
+- `input` is the path as given, without `@SPEC`; `frame` is 1-based.
+- `bonds` counts the bonds that are drawn (both atoms drawn), by kind.
+- `pixels` is present only for PNG outputs.
+- Layout: objects one key per line; arrays of plain values on one line.
+- Precision: `view_matrix` at full precision (so it reproduces the view
+  exactly); `scale_px_per_angstrom` exactly as used; RMSD rounded to 1e-4 Å;
+  energies as parsed from the file.
+
+## Layout JSON (`--meta`)
+
+Pixel coordinates are in the SVG's coordinate system (origin top-left, y down).
+
+```json
+{
+  "input": "ts.xyz", "frame": 12,
+  "canvas": [612, 418],
+  "scale_px_per_angstrom": 61.2,
+  "view_matrix": [[...],[...],[...]],
+  "atoms": [
+    {"index": 1, "element": "C", "drawn": true,
+     "x": 101.3, "y": 220.8, "r": 18.6, "depth": 0.42,
+     "label_dir": [-0.7071, -0.7071], "vector_tip": [120.4, 198.0]}
+  ],
+  "bonds": [
+    {"atoms": [1, 2], "kind": "covalent", "length_angstrom": 1.523,
+     "x1": 101.3, "y1": 220.8, "x2": 180.2, "y2": 201.5,
+     "mid": [140.8, 211.2]}
+  ]
+}
+```
+
+`x`, `y` are atom centres, `r` the drawn radius, `depth` the camera z in
+Angstrom (larger = nearer the viewer). Bond end points are the atom centres.
+Hidden atoms are listed with `"drawn": false` and still carry their projected
+position.
+
+**[impl]** Details: `r` of a hidden atom is the radius it would be drawn with;
+all positions and radii come from the renderer itself (the figure is rendered
+once more with every atom visible). `depth` is measured from the centroid of
+all atoms. `bonds` lists the drawn bonds (both atoms drawn), including a bond
+seen end-on that leaves no visible segment. Pixel values are rounded to
+0.01 px, `depth` and `length_angstrom` to 1e-4 Å.
+
+**[impl, added]** Placing labels and annotations:
+
+- `label_dir` (every atom), **[impl, changed]**: a hint, not a guarantee of
+  free space: a unit vector in SVG coordinates (y down) along the bisector of
+  the largest angle between the atom's drawn bonds as seen in the picture
+  (bonds of any kind; a neighbour seen exactly behind the atom does not
+  count). With one bond it points straight away from it; when several gaps
+  are equally largest (within 1e-9 rad), the bisector nearest to "up" is
+  taken. With no drawn bond it points away from the centroid of the drawn
+  atoms; if the atom is at that centroid, `[0, -1]` (up). Rounded to 1e-4. A
+  label then goes at `(x, y) + (r + gap) * label_dir`; other atoms or bonds
+  may still be there in a crowded picture.
+- `vector_tip` (only with `--mode`, then on every atom): the pixel position
+  of the tip of the atom's normal-mode arrow, **[impl, changed]** projected
+  from that atom's own displacement exactly as the renderer projects the
+  arrow's end; `null` for an atom without a drawn arrow (hidden, or drawn
+  length below 0.001 Angstrom). Without `--mode` the key is absent.
+
+## `quickortep info`
+
+Prints one JSON object describing a file, so that atom numbers, frames and
+detected bonds can be looked up before rendering:
+
+```json
+{
+  "input": "calc.log", "format": "gaussian",
+  "frame_count": 40,
+  "energies": {"available": true, "min_frame": 31, "max_frame": 12},
+  "frequencies": {"available": true, "frame": 40, "modes": 93,
+                  "imaginary": [{"mode": 1, "wavenumber": -412.6}],
+                  "lowest": [-412.6, 31.2, 45.9]},
+  "frame": 40,
+  "energy_hartree": -552.123456,
+  "atoms": [{"index": 1, "element": "C", "x": 0.0, "y": 0.0, "z": 0.0}],
+  "bonds": [{"atoms": [1, 2], "kind": "covalent", "length_angstrom": 1.523}],
+  "bond_changes": [
+    {"atoms": [1, 4],
+     "first":    {"frame": 1,  "length_angstrom": 3.7875, "bonded": false},
+     "selected": {"frame": 12, "length_angstrom": 2.3981, "bonded": false},
+     "last":     {"frame": 40, "length_angstrom": 1.8239, "bonded": true}}
+  ],
+  "warnings": []
+}
+```
+
+`--frame SPEC` (or `file@SPEC`) chooses the frame whose atoms and bonds are
+listed (default `last`).
+
+**[impl]** Details:
+
+- `format` is `xyz`, `gaussian` or `orca`.
+- `energies.min_frame` / `max_frame` are 1-based, `null` without energies.
+- `frequencies` describes the listed frame's frequency data if it has some,
+  otherwise the last frame that has; `imaginary` lists the modes with negative
+  wavenumber (cm⁻¹) by 1-based mode number; `lowest` holds up to three lowest
+  wavenumbers in ascending order. Without frequency data:
+  `{"available": false, "frame": null, "modes": 0, "imaginary": [], "lowest": []}`.
+- `bonds` are the viewer's detected bonds and non-covalent contacts (no edits).
+- Coordinates are in Angstrom, rounded to 1e-6; lengths to 1e-4.
+- **[impl, added]** `bond_changes` helps find forming and breaking bonds along
+  a path (IRC, scan, optimisation): every atom pair whose covalent bond, by the
+  viewer's detection (`chem::bond_detection`, covalent radii + 0.3 Å), is
+  present in some but not all of the first frame, the listed (`selected`)
+  frame and the last frame, with the distance and the bonded flag at each of
+  the three, sorted by atom numbers. `[]` if nothing changes. `null` for a
+  single-frame file, and `null` with an entry in `warnings` if those frames
+  cannot be read, have a non-finite coordinate, or do not have the same atoms
+  in the same order. Non-covalent contacts are not considered.
+- **[impl, added]** `warnings`: messages about the file (currently only why
+  `bond_changes` is `null`); also printed on stderr.
+
+## Known limitations
+
+**[impl]**
+
+- Output files with several jobs (Gaussian or ORCA): the parsers attach the
+  frequency data to one geometry of the file without checking that it is the
+  frequency job's own: Gaussian to the file's last geometry; ORCA to the
+  optimisation cycle printed before the frequency section (the last geometry
+  if the file has no optimisation cycles). So `--mode` can pair one job's
+  normal mode with another job's geometry. A displacement table that is cut
+  off is read as zeros for its missing part. Check `info`'s `frequencies.frame`
+  and look at the arrows; when in doubt, split the file so that the frequency
+  job and its geometry are alone in it.
+- The frequency data must belong to the drawn frame (see `--mode`).
+- XYZ / TRJ: a coordinate unit declared in the first frame's comment
+  (`coord=bohr`, ...) applies to every frame; units declared in later frames
+  are ignored.
+- Drawing order is decided on depths rounded to 1e-6 Angstrom. Two structures
+  that differ only by floating-point noise are drawn the same way, except when
+  an atom's depth sits exactly on a rounding boundary.
+- Fog is skipped when the depth spread of the drawing is below 0.001 Angstrom
+  (the Python original fogs any non-zero spread).
+- Label boxes are measured and drawn without room for descenders (element
+  symbols and digits have none; a symbol such as `Mg` can touch the box edge).
+
+## Not supported (on purpose)
+
+- The viewer's grid, axes, HUD, messages and graphs.
+- PDF/EPS output (convert the SVG).
+- Trajectory animation output.
+
+## Changes made during implementation
+
+Points where the text above was changed or made precise (all marked
+**[impl]**). None of them changes the documented defaults or JSON shapes.
+
+1. Exit status 2 also covers arguments that do not fit the input (atom/frame
+   out of range, no energies for `min`/`max`, no frequency data for `--mode`,
+   unsupported file type, colliding output paths). Warnings also go to stderr.
+2. `-h`, `-V`, `-q` short forms; the no-argument usage names the headless
+   commands and takes its version number from the package.
+3. `@SPEC` splitting rule, and a usage error for a bad suffix on an existing
+   file.
+4. `--fit` cannot be combined with `--size` or `--scale`; `--scale` alone
+   crops to content; `--size` fits with padding.
+5. The computed scale is rounded down to 4 significant digits (reproducible
+   with `--scale`); how the content box and the even padding are defined.
+6. Sign rule of `--view auto`; definition of `centre`; `--view-matrix`
+   tolerance (1e-6) and exact use; `--plane` duplicate and collinear-K errors;
+   `--view-matrix` and `--plane` are exclusive.
+7. `--align-atoms` needs at least 3 atoms; non-matching structures get their
+   own view also with `--no-align`; what "the same rule" means.
+8. Exact `--hydrogens polar` rule; warning for `--bond` to a hidden atom.
+9. `--hide`, `--select-atoms`, `--select-bonds` are repeatable.
+10. `--mode` is strict about the frame (the viewer is not), and the error names
+    the frame that has the data; `--mode-scale` may be negative.
+11. `--labels` / `--fog` values may follow with a space; a bare flag before an
+    input file is not mistaken for a value.
+12. How labels are coloured (theme HUD colour on the label box colour).
+13. `--config` errors; `config` and `theme` values in the summary; precision of
+    numbers; `pixels` only for PNG; inline arrays in the JSON layout.
+14. Layout JSON: `r` of hidden atoms, origin of `depth`, which bonds are
+    listed.
+15. `info`: which frame `frequencies` describes, what `lowest` and `imaginary`
+    hold, the shape without frequency data, `bonds` without edits.
+16. PNG text rendering uses a system monospace font, loaded only when needed.
+
+Second round (after an external review):
+
+17. Output paths compared as files (normalised, symlinks and hard links); an
+    output may not be one of the inputs.
+18. `--mode` on a mode with all-zero displacements, and a drawn frame with a
+    non-finite coordinate, are errors (exit 1); "Known limitations" section.
+19. Ranges: `--scale` (0, 10000], `--fit`/`--size` sides 16 to 20000, `--pad`
+    0 to 5000, PNG sides at most 30000 px (and 400 million pixels); a fitted
+    scale is at most 10000 and a fitted canvas never exceeds the `--fit` box.
+20. PNG background filled before drawing (no translucent edges).
+21. Atom lists are checked against the input before ranges are expanded.
+22. `--plane` with two listed atoms at the same position is an error.
+23. Skipped config files and an unknown `[theme] base` appear in `warnings`;
+    non-finite config numbers and a covalent `segment_length` below 0.01 stop
+    the run (exit 1).
+24. A label is measured as its drawn box.
+25. Shared code: draw order at equal depth; arrowheads along the shaft (their
+    length rule was changed again in point 29); shadow offsets keep their sign (zero stays zero);
+    XYZ comment energies (`E value` anywhere, ORCA trajectories); SVG numbers
+    with 2 decimals; label colours of print/light (changed by the owner).
+
+Third round (after usability tests):
+
+26. `--bond ...@N` applies an edit to some inputs only; help says how each
+    bond kind looks.
+27. `info` reports `bond_changes` (and `warnings`).
+28. Layout JSON: `label_dir` on every atom, `vector_tip` with `--mode`.
+29. Arrowhead length fixed in Angstrom (not scaled by `--mode-scale`); half
+    the arrow if the arrow is shorter (shared renderer; the Python rule, except
+    that a shortened head is also narrower).
+30. Output templates: any template whose paths differ is accepted; the
+    collision message names the inputs and the placeholders.
+31. `quickortep docs` prints this document.
+
+Fourth round (after a second external review):
+
+32. Destinations compared by file identity (symlinks resolved before `..`,
+    device and inode, case-folded on macOS); the config file is protected too.
+33. All-or-nothing writes: temporary files, then renames.
+34. `vector_tip` from each atom's own displacement.
+35. `bond_changes` needs finite comparison frames; `info` warnings on stderr.
+36. `--mode-scale` magnitude at most 1000; a drawing over 20000 px in any
+    mode is a usage error; nothing non-finite in the JSON.
+37. An arrow is drawn by its drawn length (shared renderer); a mode with no
+    drawable arrow is refused with a hint.
+38. Energy comments with punctuation; non-finite energies and wavenumbers
+    count as absent; `--mode` on a non-finite wavenumber is an error.
+39. `label_dir` is the bisector of the largest angular gap (a hint).
+40. `--view-matrix` accepts the summary's JSON form.
+41. More known limitations; the arrowhead rule stated on its own terms.

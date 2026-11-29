@@ -23,8 +23,9 @@ quickortep molecule.xyz
 
 ## Requirements
 
-- An X11 display (Linux native, macOS via XQuartz, Windows via WSL + X server)
-- Rust toolchain (1.70+)
+- For the interactive viewer: an X11 display (Linux native, macOS via XQuartz, Windows via WSL + X server). The headless commands (`render`, `info`) need no display.
+- Rust toolchain 1.85 or newer (the `rust-version` declared by the locked clap and resvg crates).
+- No X library at build or run time: X11 is spoken by x11rb's pure-Rust connection, so the binary does not link libxcb (on macOS `otool -L` lists only libSystem and libiconv). The `LIBRARY_PATH` setting in `.cargo/config.toml` is no longer needed for it.
 
 ## Building
 
@@ -32,7 +33,7 @@ quickortep molecule.xyz
 cargo build --release
 ```
 
-The binary is at `target/release/quickortep` (~1.7 MB).
+The binary is at `target/release/quickortep` (about 6 MB).
 
 ## Usage
 
@@ -92,6 +93,23 @@ Select a bond, press `e` to enter manipulation mode:
 | `Esc` | Cancel and revert |
 
 The molecule is split into two rigid fragments across the selected bond. Each gesture transforms one fragment while preserving internal geometry. Ring bonds are detected and blocked. A HUD displays bond lengths, angles, torsions, and plane snap information in real time.
+
+## Headless rendering
+
+`quickortep render` writes SVG and PNG figures in the viewer's style without a display (no X11 needed), for scripts and AI agents; `quickortep info` prints a JSON description of a file (frames, energies, normal modes, atoms, bonds) so atom numbers can be looked up first. Each run prints a JSON summary on stdout. The camera is right-handed, so a figure is never the mirror image of the molecule.
+
+```bash
+# SVG and PNG of the last frame (print theme, automatic view, fitted in 800x800)
+quickortep render calc.log -o fig.svg -o fig.png
+
+# reactant / TS / product at one common scale, superposed on the TS; the TS bond only in the TS
+quickortep render irc.xyz@first irc.xyz@max irc.xyz@last --ref 2 --bond 3-7:ts@2 --hydrogens polar -o 'irc_{n}.png'
+
+# normal mode 1 as arrows, sci-fi colours with depth fog, transparent background
+quickortep render freq.log --mode 1 --theme scifi --fog --transparent -o mode1.png
+```
+
+`quickortep render --help` lists every option with its default. The full contract (flags, conventions, JSON shapes, exit codes) is in [docs/headless-render.md](docs/headless-render.md), and `quickortep docs` prints it. `quickortep info` on a trajectory or IRC lists the bonds that form or break along it (`bond_changes`).
 
 ## Configuration
 
