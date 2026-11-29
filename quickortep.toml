@@ -35,9 +35,10 @@ base = "scifi"
 # border_thickness = 0.02      # Border thickness in Angstroms
 # min_radius_px = 2.0          # Minimum atom radius in pixels
 # meridian_flatten = 0.4       # ORTEP meridian arc flattening factor
+# meridian_thickness = 0.03    # Meridian arc thickness in Angstroms
 
 [atoms.shadow]
-# offset_x = 2.0              # Horizontal shadow offset in pixels
+# offset_x = 2.0              # Horizontal shadow offset in pixels at 100 px/Angstrom (scales with zoom)
 # offset_y = 3.0              # Vertical shadow offset in pixels
 # radius_factor = 1.1         # Shadow radius relative to atom radius
 # darkness = 40               # Shadow color intensity (0=black, 255=white)
@@ -45,7 +46,7 @@ base = "scifi"
 [atoms.highlight]
 # size_ratio = 0.3            # Highlight size relative to atom radius
 # offset_ratio = 0.4          # Highlight offset from center (toward upper-left)
-# brightness_factor = 1.5     # Highlight brightness multiplier
+# brightness_factor = 1.5     # Currently unused: highlights are the atom colour blended 60% towards white
 
 [atoms.labels]
 # font_size = 12.0            # Atom label font size
@@ -100,7 +101,7 @@ base = "scifi"
 # Fog
 # ------------------------------------------
 [fog]
-# density = 1.5               # Fog density (higher = more fog)
+# density = 1.0               # Fog density (higher = more fog)
 # adjustment_step = 0.1       # Fog density change per keypress
 
 # ------------------------------------------

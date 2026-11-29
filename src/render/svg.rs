@@ -43,21 +43,21 @@ fn hex(c: Color) -> String {
 impl Canvas for SvgCanvas {
     fn draw_filled_circle(&mut self, cx: f64, cy: f64, radius: f64, color: Color) {
         self.elements.push(format!(
-            "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.1}\" fill=\"{}\"/>",
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\"/>",
             cx, cy, radius, hex(color)
         ));
     }
 
     fn draw_circle_border(&mut self, cx: f64, cy: f64, radius: f64, color: Color, thickness: f64) {
         self.elements.push(format!(
-            "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{:.1}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.1}\"/>",
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
             cx, cy, radius, hex(color), thickness
         ));
     }
 
     fn draw_line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, thickness: f64, color: Color) {
         self.elements.push(format!(
-            "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"{:.1}\" stroke-linecap=\"round\"/>",
+            "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>",
             x1, y1, x2, y2, hex(color), thickness
         ));
     }
@@ -65,7 +65,7 @@ impl Canvas for SvgCanvas {
     fn draw_dashed_line(&mut self, x1: f64, y1: f64, x2: f64, y2: f64,
                          thickness: f64, color: Color, dash_on: f64, dash_off: f64) {
         self.elements.push(format!(
-            "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"{:.1}\" stroke-dasharray=\"{:.0},{:.0}\" stroke-linecap=\"round\"/>",
+            "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-dasharray=\"{:.0},{:.0}\" stroke-linecap=\"round\"/>",
             x1, y1, x2, y2, hex(color), thickness, dash_on, dash_off
         ));
     }
@@ -81,14 +81,14 @@ impl Canvas for SvgCanvas {
         let sweep = if angle_end - angle_start > 0.0 { 0 } else { 1 };
         let large_arc = if (angle_end - angle_start).abs() > 180.0 { 1 } else { 0 };
         self.elements.push(format!(
-            "<path d=\"M {:.1} {:.1} A {:.1} {:.1} 0 {} {} {:.1} {:.1}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.1}\"/>",
+            "<path d=\"M {:.2} {:.2} A {:.2} {:.2} 0 {} {} {:.2} {:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
             x1, y1, rx, ry, large_arc, sweep, x2, y2, hex(color), thickness
         ));
     }
 
     fn draw_filled_triangle(&mut self, points: [(f64, f64); 3], color: Color) {
         self.elements.push(format!(
-            "<polygon points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"{}\"/>",
+            "<polygon points=\"{:.2},{:.2} {:.2},{:.2} {:.2},{:.2}\" fill=\"{}\"/>",
             points[0].0, points[0].1, points[1].0, points[1].1, points[2].0, points[2].1, hex(color)
         ));
     }
@@ -96,14 +96,14 @@ impl Canvas for SvgCanvas {
     fn draw_text(&mut self, x: f64, y: f64, text: &str, color: Color, font_size: f64) {
         let escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         self.elements.push(format!(
-            "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{}\" font-family=\"monospace\" font-size=\"{:.0}\">{}</text>",
+            "<text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" font-family=\"monospace\" font-size=\"{:.0}\">{}</text>",
             x, y, hex(color), font_size, escaped
         ));
     }
 
     fn draw_filled_rect(&mut self, x: f64, y: f64, width: f64, height: f64, color: Color) {
         self.elements.push(format!(
-            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\"/>",
+            "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
             x, y, width, height, hex(color)
         ));
     }
@@ -149,6 +149,17 @@ mod tests {
         let svg = c.to_svg_string();
         assert!(svg.contains("<circle"));
         assert!(svg.contains("fill=\"#ff0000\""));
+    }
+
+    #[test]
+    fn test_coordinates_have_two_decimals() {
+        let mut c = SvgCanvas::new(100, 100);
+        c.draw_filled_circle(12.3456, 7.891, 3.13789, Color::RED);
+        c.draw_line(0.004, 1.0, 2.5, 3.333, 1.2345, Color::BLACK);
+        let svg = c.to_svg_string();
+        assert!(svg.contains("cx=\"12.35\" cy=\"7.89\" r=\"3.14\""), "{}", svg);
+        assert!(svg.contains("x1=\"0.00\" y1=\"1.00\" x2=\"2.50\" y2=\"3.33\""), "{}", svg);
+        assert!(svg.contains("stroke-width=\"1.23\""), "{}", svg);
     }
 
     #[test]

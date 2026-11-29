@@ -38,12 +38,7 @@ impl AppState {
         }
 
         if self.show_labels {
-            for obj in &mut zobjects {
-                if let ZObject::Atom { atom_index, label, .. } = obj {
-                    let atom = &self.snapshot.atoms[*atom_index];
-                    *label = Some(format!("{}{}", atom.symbol, atom.index));
-                }
-            }
+            molecule_renderer::label_atoms(&mut zobjects, &self.snapshot, |_| true);
         }
 
         // Apply fog
@@ -59,20 +54,7 @@ impl AppState {
 
         // Labels on top
         if self.show_labels {
-            let zoom_ratio = self.view.scale / 100.0;
-            let off_x = self.config.label_offset_x * zoom_ratio;
-            let off_y = self.config.label_offset_y * zoom_ratio;
-            let fs = self.config.label_font_size;
-            let pad = self.config.label_padding;
-            for obj in &zobjects {
-                if let ZObject::Atom { cx, cy, label: Some(text), .. } = obj {
-                    let (tw, th) = canvas.get_text_dimensions(text, fs);
-                    let lx = cx + off_x;
-                    let ly = cy + off_y;
-                    canvas.draw_filled_rect(lx - pad, ly - th - pad, tw + 2.0 * pad, th + 2.0 * pad, self.config.label_bg_color);
-                    canvas.draw_text(lx, ly, text, self.config.hud_color, fs);
-                }
-            }
+            molecule_renderer::draw_labels(&zobjects, canvas, &self.config, self.view.scale);
         }
 
         // HUD — use manip HUD when in manipulation mode, normal HUD otherwise

@@ -5,6 +5,16 @@ use super::projection::ViewState;
 use super::zobjects::{z_sort, ZObject};
 use nalgebra::Vector3;
 
+/// Shortest arrow that is drawn (Angstrom, after `vector_scale`).
+pub const MIN_DRAWN_VECTOR: f64 = 0.001;
+
+/// Is the displacement `d` drawn as an arrow at `vector_scale`? The test is
+/// on the drawn length |d| x |scale|, so magnifying a small mode makes it visible.
+pub fn vector_is_drawn(d: (f64, f64, f64), vector_scale: f64) -> bool {
+    let (dx, dy, dz) = d;
+    (dx * dx + dy * dy + dz * dz).sqrt() * vector_scale.abs() >= MIN_DRAWN_VECTOR
+}
+
 pub fn render(
     molecule: &OrtepMolecule,
     view: &ViewState,
@@ -104,8 +114,7 @@ pub fn render(
         for (i, atom) in molecule.atoms.iter().enumerate() {
             if !atom.visible { continue; }
             if let Some(&(dx, dy, dz)) = molecule.vectors.get(i) {
-                let magnitude = (dx * dx + dy * dy + dz * dz).sqrt();
-                if magnitude < 0.001 { continue; }
+                if !vector_is_drawn((dx, dy, dz), molecule.vector_scale) { continue; }
 
                 let scale = molecule.vector_scale;
                 let start = rot * Vector3::new(atom.x, atom.y, atom.z);
@@ -139,9 +148,19 @@ pub fn render(
                         let p = Vector3::new(1.0, 0.0, if d.z.abs() > 1e-6 { -d.x / d.z } else { 0.0 });
                         if p.norm() > 1e-6 { p.normalize() } else { Vector3::new(0.0, 1.0, 0.0) }
                     };
-                    // Arrowhead base in 3D (offset back along direction)
-                    let base_3d = end - d * config.vector_arrowhead_length * molecule.vector_scale;
-                    let half_w_3d = config.vector_arrowhead_length * config.vector_arrowhead_width_ratio * 0.5 * molecule.vector_scale;
+                    // Arrowhead, as in the Python original (vectors.py): tip at
+                    // the shaft end, pointing along the drawn shaft (start ->
+                    // end; `d` already carries the sign of `vector_scale`).
+                    // Its length is the configured length in Angstrom, not
+                    // scaled with the vector; a vector shorter than that gets
+                    // a head of half its length. Width = length x width ratio.
+                    let head_len = if dir_len_3d < config.vector_arrowhead_length {
+                        0.5 * dir_len_3d
+                    } else {
+                        config.vector_arrowhead_length
+                    };
+                    let base_3d = end - d * head_len;
+                    let half_w_3d = head_len * config.vector_arrowhead_width_ratio * 0.5;
                     let c1_3d = base_3d + perp_3d * half_w_3d;
                     let c2_3d = base_3d - perp_3d * half_w_3d;
 
@@ -176,7 +195,7 @@ pub fn draw_all(
             } => {
                 // Shadow (behind atom)
                 if effects.has_shadows() {
-                    super::effects::draw_shadow(canvas, *cx, *cy, *radius, config);
+                    super::effects::draw_shadow(canvas, *cx, *cy, *radius, scale, config);
                 }
 
                 canvas.draw_filled_circle(*cx, *cy, *radius, *color);
@@ -184,12 +203,16 @@ pub fn draw_all(
                 let border_px = (config.atom_border_thickness * scale).max(1.0);
                 canvas.draw_circle_border(*cx, *cy, *radius, *border_color, border_px);
 
-                let arc_thickness = (border_px * 0.8).max(1.0);
+                let arc_thickness = (config.meridian_thickness * scale).max(1.0);
                 let flatten = config.meridian_flatten;
                 let r = *radius;
+                // A meridian thicker than the outline would poke out past it
+                // where the arc meets the rim; pull its long axis in so the
+                // outer edges are flush.
+                let r_long = (r - ((arc_thickness - border_px) / 2.0).max(0.0)).max(0.0);
 
-                canvas.draw_arc(*cx, *cy, r, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
-                canvas.draw_arc(*cx, *cy, r * flatten, r, 270.0, 450.0, arc_thickness, *border_color);
+                canvas.draw_arc(*cx, *cy, r_long, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
+                canvas.draw_arc(*cx, *cy, r * flatten, r_long, 270.0, 450.0, arc_thickness, *border_color);
 
                 // Highlight (on top of atom)
                 if effects.has_highlights() {
@@ -225,6 +248,38 @@ pub fn draw_all(
     }
 }
 
+/// Attach viewer-style atom labels ("C4": element symbol + 1-based index) to
+/// the atom objects whose 0-based `atom_index` satisfies `include`.
+pub fn label_atoms(objects: &mut [ZObject], molecule: &OrtepMolecule, include: impl Fn(usize) -> bool) {
+    for obj in objects.iter_mut() {
+        if let ZObject::Atom { atom_index, label, .. } = obj {
+            if include(*atom_index) {
+                let atom = &molecule.atoms[*atom_index];
+                *label = Some(format!("{}{}", atom.symbol, atom.index));
+            }
+        }
+    }
+}
+
+/// Draw the labels attached by `label_atoms`, on top of everything else.
+/// The offset from the atom centre scales with zoom (`scale / 100`); the font
+/// size does not.
+pub fn draw_labels(objects: &[ZObject], canvas: &mut dyn Canvas, config: &RenderConfig, scale: f64) {
+    let zoom_ratio = scale / 100.0;
+    let off_x = config.label_offset_x * zoom_ratio;
+    let off_y = config.label_offset_y * zoom_ratio;
+    let fs = config.label_font_size;
+    let pad = config.label_padding;
+    for obj in objects {
+        if let ZObject::Atom { cx, cy, label: Some(text), .. } = obj {
+            let (tw, th) = canvas.get_text_dimensions(text, fs);
+            let lx = cx + off_x;
+            let ly = cy + off_y;
+            canvas.draw_filled_rect(lx - pad, ly - th - pad, tw + 2.0 * pad, th + 2.0 * pad, config.label_bg_color);
+            canvas.draw_text(lx, ly, text, config.hud_color, fs);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -288,6 +343,86 @@ mod tests {
                 assert!(*radius >= config.atom_min_radius_px);
             }
         }
+    }
+
+    type Point = (f64, f64);
+
+    /// One atom at the origin with displacement `d` scaled by `scale`; returns
+    /// (shaft start, shaft end, arrowhead points) in screen coordinates.
+    fn arrow_geometry(d: (f64, f64, f64), scale: f64) -> (Point, Point, [Point; 3]) {
+        let mol = Molecule::from_atoms("one", vec![Atom::new("C", 0.0, 0.0, 0.0)]);
+        let mut ortep = OrtepMolecule::from_molecule(&mol);
+        ortep.vectors = vec![d];
+        ortep.vector_scale = scale;
+        let objects = render(&ortep, &ViewState::new(700, 700), &RenderConfig::default());
+        let (mut shaft, mut head) = (None, None);
+        for o in &objects {
+            match o {
+                ZObject::Segment { x1, y1, x2, y2, .. } => shaft = Some(((*x1, *y1), (*x2, *y2))),
+                ZObject::ArrowHead { points, .. } => head = Some(*points),
+                _ => {}
+            }
+        }
+        let (start, end) = shaft.expect("shaft");
+        (start, end, head.expect("arrowhead"))
+    }
+
+    fn check_arrow(d: (f64, f64, f64), scale: f64, expected_head_px: f64) {
+        let (start, end, head) = arrow_geometry(d, scale);
+        // tip at the shaft end
+        assert!((head[0].0 - end.0).abs() < 1e-9 && (head[0].1 - end.1).abs() < 1e-9);
+        // base midpoint lies on the shaft, between start and end
+        let base = ((head[1].0 + head[2].0) / 2.0, (head[1].1 + head[2].1) / 2.0);
+        let shaft = (end.0 - start.0, end.1 - start.1);
+        let len2 = shaft.0 * shaft.0 + shaft.1 * shaft.1;
+        let t = ((base.0 - start.0) * shaft.0 + (base.1 - start.1) * shaft.1) / len2;
+        let cross = (base.0 - start.0) * shaft.1 - (base.1 - start.1) * shaft.0;
+        assert!((0.0..=1.0).contains(&t), "base parameter {} (scale {})", t, scale);
+        assert!(cross.abs() < 1e-6 * len2, "base off the shaft line");
+        // the head points along the shaft: the tip is beyond the base
+        let head_len = ((end.0 - base.0).powi(2) + (end.1 - base.1).powi(2)).sqrt();
+        assert!((head_len - expected_head_px).abs() < 1e-6, "head {} px, expected {}", head_len, expected_head_px);
+    }
+
+    #[test]
+    fn test_arrowhead_points_along_the_shaft_for_positive_and_negative_scale() {
+        let c = RenderConfig::default();
+        let px = 100.0; // ViewState::new scale
+        // the head is the configured length, whatever the vector scale
+        check_arrow((1.0, 0.5, 0.0), 1.0, c.vector_arrowhead_length * px);
+        check_arrow((1.0, 0.5, 0.0), 3.0, c.vector_arrowhead_length * px);
+        check_arrow((1.0, 0.5, 0.0), -2.0, c.vector_arrowhead_length * px);
+        let (start, end, _) = arrow_geometry((1.0, 0.0, 0.0), -2.0);
+        assert!(end.0 < start.0, "negative scale reverses the shaft");
+    }
+
+    #[test]
+    fn test_short_vector_gets_half_its_length_as_head() {
+        // drawn vector 0.1 A, configured head 0.3 A: head = 0.05 A
+        check_arrow((0.1, 0.0, 0.0), 1.0, 0.05 * 100.0);
+        check_arrow((0.1, 0.0, 0.0), -1.0, 0.05 * 100.0);
+        // drawn vector 0.2 A after scaling (0.1 x 2): head = 0.1 A
+        check_arrow((0.1, 0.0, 0.0), 2.0, 0.1 * 100.0);
+    }
+
+    #[test]
+    fn test_drawn_length_decides_whether_an_arrow_is_drawn() {
+        assert!(!vector_is_drawn((0.0005, 0.0, 0.0), 1.0));
+        assert!(vector_is_drawn((0.0005, 0.0, 0.0), 4.0));
+        assert!(vector_is_drawn((0.0005, 0.0, 0.0), -4.0));
+        assert!(!vector_is_drawn((0.01, 0.0, 0.0), 0.05));
+        // a small displacement magnified by the scale is drawn
+        let (start, end, _) = arrow_geometry((0.0005, 0.0, 0.0), 1000.0);
+        assert!((end.0 - start.0 - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_arrowhead_width_follows_the_ratio() {
+        let c = RenderConfig::default();
+        let (_, _, head) = arrow_geometry((1.0, 0.0, 0.0), 2.0);
+        let width = ((head[1].0 - head[2].0).powi(2) + (head[1].1 - head[2].1).powi(2)).sqrt();
+        let expected = c.vector_arrowhead_length * c.vector_arrowhead_width_ratio * 100.0;
+        assert!((width - expected).abs() < 1e-6, "width {} expected {}", width, expected);
     }
 
     #[test]

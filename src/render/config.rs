@@ -19,6 +19,9 @@ pub struct RenderConfig {
     pub atom_border_thickness: f64,
     pub atom_min_radius_px: f64,
     pub meridian_flatten: f64,
+    /// Thickness of the meridian arcs in Angstrom (0.03 in the Python original:
+    /// heavier than the 0.02 outline).
+    pub meridian_thickness: f64,
 
     // Bond rendering
     pub covalent_thickness: f64,
@@ -123,12 +126,15 @@ pub struct RenderConfig {
     pub animation_mode_amplitude: f64,
 }
 
+/// Label box on white-background themes (their label text is black).
+const LIGHT_LABEL_BG: Color = Color::new(240, 240, 240);
+
 impl RenderConfig {
     pub fn scifi() -> Self {
         Self {
             theme_name: ThemeName::SciFi,
             atom_scale: 0.4, atom_border_thickness: 0.02, atom_min_radius_px: 2.0,
-            meridian_flatten: 0.4,
+            meridian_flatten: 0.4, meridian_thickness: 0.03,
             covalent_thickness: 0.18, segment_length: 0.22,
             nci_segment_length: 0.20,
             nci_thickness_ratio: 0.4, ts_thickness: 0.12, distance_thickness: 0.05,
@@ -162,7 +168,7 @@ impl RenderConfig {
             axes_length: 2.0,
             axes_x_color: Color::RED, axes_y_color: Color::GREEN, axes_z_color: Color::BLUE,
             axes_thickness_multiplier: 1.2,
-            fog_density: 1.5, fog_adjustment_step: 0.1,
+            fog_density: 1.0, fog_adjustment_step: 0.1,
             shadow_offset_x: 2.0, shadow_offset_y: 3.0,
             shadow_radius_factor: 1.1, shadow_darkness: 40,
             highlight_size_ratio: 0.3, highlight_offset_ratio: 0.4,
@@ -195,6 +201,7 @@ impl RenderConfig {
             graph_indicator_color: Color::new(0, 0, 255),
             grid_major_color: Color::new(200, 200, 200),
             grid_minor_color: Color::new(220, 220, 220),
+            label_bg_color: LIGHT_LABEL_BG,
             ..Self::scifi()
         }
     }
@@ -257,6 +264,7 @@ impl RenderConfig {
             graph_indicator_color: Color::new(0, 0, 200),
             grid_major_color: Color::new(220, 220, 220),
             grid_minor_color: Color::new(235, 235, 235),
+            label_bg_color: LIGHT_LABEL_BG,
             ..Self::scifi()
         }
     }
@@ -285,6 +293,7 @@ impl RenderConfig {
         self.graph_indicator_color = next.graph_indicator_color;
         self.grid_major_color = next.grid_major_color;
         self.grid_minor_color = next.grid_minor_color;
+        self.label_bg_color = next.label_bg_color;
     }
 }
 
@@ -404,7 +413,7 @@ mod tests {
     #[test]
     fn test_default_fog() {
         let c = RenderConfig::default();
-        assert_eq!(c.fog_density, 1.5);
+        assert_eq!(c.fog_density, 1.0);
         assert_eq!(c.fog_adjustment_step, 0.1);
     }
 
@@ -431,6 +440,15 @@ mod tests {
         assert_eq!(c.vector_thickness, 0.05);
         assert_eq!(c.vector_arrowhead_length, 0.3);
         assert_eq!(c.vector_arrowhead_width_ratio, 0.6);
+    }
+
+    #[test]
+    fn test_label_text_is_readable_on_its_box_in_every_theme() {
+        for c in [RenderConfig::scifi(), RenderConfig::light(), RenderConfig::dark(),
+                  RenderConfig::matrix(), RenderConfig::print()] {
+            let contrast = (c.hud_color.luminance() - c.label_bg_color.luminance()).abs();
+            assert!(contrast > 100.0, "{:?}: label text and box too close", c.theme_name);
+        }
     }
 
     #[test]

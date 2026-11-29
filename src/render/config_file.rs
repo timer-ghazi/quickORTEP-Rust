@@ -53,6 +53,7 @@ pub struct AtomsConfig {
     pub border_thickness: Option<f64>,
     pub min_radius_px: Option<f64>,
     pub meridian_flatten: Option<f64>,
+    pub meridian_thickness: Option<f64>,
     pub color_palette: Option<String>,
     pub shadow: Option<ShadowConfig>,
     pub highlight: Option<HighlightConfig>,
@@ -231,11 +232,23 @@ impl fmt::Display for ConfigSource {
 // ── Loading ──
 
 pub fn load() -> (ConfigFile, ConfigSource) {
+    let (cf, source, warnings) = load_with_warnings();
+    for w in warnings {
+        eprintln!("Warning: {}", w);
+    }
+    (cf, source)
+}
+
+/// The viewer's config search (`load`), returning the warnings about files
+/// that were found but skipped (unreadable or unparsable) instead of printing them.
+pub fn load_with_warnings() -> (ConfigFile, ConfigSource, Vec<String>) {
+    let mut warnings = Vec::new();
+
     // 1. Check CWD
     let cwd_path = Path::new("quickortep.toml");
     if cwd_path.exists() {
-        if let Some(result) = try_load(cwd_path) {
-            return (result, ConfigSource::WorkingDir(cwd_path.to_path_buf()));
+        if let Some(result) = try_load(cwd_path, &mut warnings) {
+            return (result, ConfigSource::WorkingDir(cwd_path.to_path_buf()), warnings);
         }
     }
 
@@ -243,8 +256,8 @@ pub fn load() -> (ConfigFile, ConfigSource) {
     if let Some(home) = home_dir() {
         let home_path = home.join(".config").join("quickortep").join("config.toml");
         if home_path.exists() {
-            if let Some(result) = try_load(&home_path) {
-                return (result, ConfigSource::HomeConfig(home_path));
+            if let Some(result) = try_load(&home_path, &mut warnings) {
+                return (result, ConfigSource::HomeConfig(home_path), warnings);
             }
         }
     }
@@ -254,27 +267,27 @@ pub fn load() -> (ConfigFile, ConfigSource) {
         if let Some(exe_dir) = exe.parent() {
             let bin_path = exe_dir.join("quickortep.toml");
             if bin_path.exists() {
-                if let Some(result) = try_load(&bin_path) {
-                    return (result, ConfigSource::BinaryDir(bin_path));
+                if let Some(result) = try_load(&bin_path, &mut warnings) {
+                    return (result, ConfigSource::BinaryDir(bin_path), warnings);
                 }
             }
         }
     }
 
-    (ConfigFile::default(), ConfigSource::Defaults)
+    (ConfigFile::default(), ConfigSource::Defaults, warnings)
 }
 
-fn try_load(path: &Path) -> Option<ConfigFile> {
+fn try_load(path: &Path, warnings: &mut Vec<String>) -> Option<ConfigFile> {
     match std::fs::read_to_string(path) {
         Ok(contents) => match toml::from_str(&contents) {
             Ok(cf) => Some(cf),
             Err(e) => {
-                eprintln!("Warning: failed to parse {}: {}", path.display(), e);
+                warnings.push(format!("failed to parse {}: {}", path.display(), e));
                 None
             }
         },
         Err(e) => {
-            eprintln!("Warning: failed to read {}: {}", path.display(), e);
+            warnings.push(format!("failed to read {}: {}", path.display(), e));
             None
         }
     }
@@ -285,6 +298,11 @@ fn home_dir() -> Option<PathBuf> {
 }
 
 // ── Resolution: overlay ConfigFile onto base RenderConfig ──
+
+/// True if `name` is a theme that `[theme] base` accepts.
+pub fn is_known_theme(name: &str) -> bool {
+    matches!(name, "scifi" | "light" | "dark" | "matrix" | "print")
+}
 
 fn base_theme(name: &str) -> RenderConfig {
     match name {
@@ -340,6 +358,7 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
         if let Some(v) = a.border_thickness { rc.atom_border_thickness = v; }
         if let Some(v) = a.min_radius_px { rc.atom_min_radius_px = v; }
         if let Some(v) = a.meridian_flatten { rc.meridian_flatten = v; }
+        if let Some(v) = a.meridian_thickness { rc.meridian_thickness = v; }
 
         if let Some(s) = &a.shadow {
             if let Some(v) = s.offset_x { rc.shadow_offset_x = v; }
@@ -380,7 +399,9 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
     // Overlay vector params
     if let Some(v) = &cf.vectors {
         if let Some(val) = v.thickness { rc.vector_thickness = val; }
-        if let Some(val) = v.segment_length { rc.segment_length = val; }
+        // `segment_length` under [vectors] is accepted but not applied: vector
+        // shafts are single segments, and it must not overwrite the covalent
+        // bonds' segment length.
         if let Some(val) = v.arrowhead_length { rc.vector_arrowhead_length = val; }
         if let Some(val) = v.arrowhead_width_ratio { rc.vector_arrowhead_width_ratio = val; }
     }
