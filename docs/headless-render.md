@@ -189,14 +189,16 @@ Atoms with larger camera z are drawn on top. This is checked by tests on the
 drawn output (which atom is on top, and where atoms land on screen), not on
 intermediate values.
 
-Implementation note: the shared renderer draws screen-y downwards and puts
-larger z on top, which by itself is a left-handed convention (the interactive
-Rust viewer currently shows mirror images; the Python original does not). The
-headless module therefore hands the renderer `(x, -y, z)` of the camera frame.
-This mapping lives in exactly one function,
-`headless::orient::camera_to_renderer`, and the handedness tests guard it if
-the renderer's convention is ever changed; normal-mode displacement vectors go
-through the same view rotation and the same mapping.
+Implementation note: the shared renderer (and so the interactive viewer) is
+right-handed as well, in the Python original's frame: screen-x right, screen-y
+down, the viewer looking along +z, so smaller z is nearer
+(`render::molecule_renderer::nearness`). That frame is the camera frame turned
+half a turn about x, so the headless module hands the renderer `(x, -y, -z)` of
+the camera frame. This mapping lives in exactly one function,
+`headless::orient::camera_to_renderer`, and the handedness tests on drawn
+output guard both sides; normal-mode displacement vectors go through the same
+view rotation and the same mapping. (Up to version 0.1.0 the Rust renderer put
+larger z on top, which made the interactive viewer show mirror images.)
 
 **[impl]** Draw order at equal depth (shared renderer, `render::zobjects::z_sort`):
 depths are compared after rounding to 1e-6 Angstrom, and at equal depth bond

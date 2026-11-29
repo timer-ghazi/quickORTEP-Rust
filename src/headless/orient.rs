@@ -14,14 +14,16 @@ pub type V3 = Vector3<f64>;
 
 /// Map a vector of the right-handed camera frame (x right, y up, z towards
 /// the viewer) to the input frame of the shared renderer
-/// (`render::molecule_renderer::render`), which draws screen-y downwards and
-/// puts larger z on top. Flipping y is the whole mapping; it is used for
+/// (`render::molecule_renderer::render`), which is right-handed too but turned
+/// half a turn about x: screen-y points down and the viewer looks along +z
+/// (smaller z is nearer, see `molecule_renderer::nearness`). The mapping is
+/// therefore that half turn, `(x, -y, -z)`, a proper rotation; it is used for
 /// positions and for displacement vectors alike. Together with a `ViewState`
 /// whose rotation angles are all zero, the renderer then shows the camera
-/// view without mirroring. This is the only place where the two conventions
-/// meet; the handedness tests on drawn output guard it.
+/// view. This is the only place where the two frames meet; the handedness
+/// tests on drawn output guard it.
 pub fn camera_to_renderer(v: V3) -> V3 {
-    V3::new(v.x, -v.y, v.z)
+    V3::new(v.x, -v.y, -v.z)
 }
 
 /// Unweighted mean of the points (origin for an empty slice).
@@ -278,8 +280,15 @@ mod tests {
     }
 
     #[test]
-    fn camera_to_renderer_flips_only_y() {
-        assert_eq!(camera_to_renderer(V3::new(1.0, 2.0, 3.0)), V3::new(1.0, -2.0, 3.0));
+    fn camera_to_renderer_is_a_half_turn_about_x() {
+        assert_eq!(camera_to_renderer(V3::new(1.0, 2.0, 3.0)), V3::new(1.0, -2.0, -3.0));
+        // a proper rotation: it preserves handedness
+        let (x, y, z) = (
+            camera_to_renderer(V3::x()),
+            camera_to_renderer(V3::y()),
+            camera_to_renderer(V3::z()),
+        );
+        assert!((x.cross(&y).dot(&z) - 1.0).abs() < 1e-12);
     }
 
     #[test]

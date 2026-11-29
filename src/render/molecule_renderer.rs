@@ -15,6 +15,17 @@ pub fn vector_is_drawn(d: (f64, f64, f64), vector_scale: f64) -> bool {
     (dx * dx + dy * dy + dz * dz).sqrt() * vector_scale.abs() >= MIN_DRAWN_VECTOR
 }
 
+/// Drawing depth of a rotated point: larger = nearer the viewer.
+///
+/// The screen has x to the right and y downwards, so a right-handed picture
+/// (the molecule, not its mirror image) needs the viewer to look along +z:
+/// points with smaller rotated z are nearer. This is the Python original's
+/// convention. Everything that orders, tapers or fogs by depth goes through
+/// this one function.
+pub fn nearness(rotated_z: f64) -> f64 {
+    -rotated_z
+}
+
 pub fn render(
     molecule: &OrtepMolecule,
     view: &ViewState,
@@ -28,7 +39,7 @@ pub fn render(
         let p = rot * Vector3::new(atom.x, atom.y, atom.z);
         let screen_x = p.x * view.scale + view.offset_x;
         let screen_y = p.y * view.scale + view.offset_y;
-        let z = p.z;
+        let z = nearness(p.z);
 
         let radius = (atom.covalent_radius * config.atom_scale * view.scale)
             .max(config.atom_min_radius_px);
@@ -86,8 +97,8 @@ pub fn render(
         let z_taper_scale = if dist_3d > 0.001 { (dz_abs / dist_3d).min(1.0) } else { 0.0 };
 
         let segments = super::bond_renderer::segment_bond(
-            [sx1, sy1, p1.z],
-            [sx2, sy2, p2.z],
+            [sx1, sy1, nearness(p1.z)],
+            [sx2, sy2, nearness(p2.z)],
             clip_start,
             clip_end,
             base_thickness * view.scale,
@@ -128,7 +139,7 @@ pub fn render(
                 let sy1 = start.y * view.scale + view.offset_y;
                 let sx2 = end.x * view.scale + view.offset_x;
                 let sy2 = end.y * view.scale + view.offset_y;
-                let z_mid = (start.z + end.z) / 2.0;
+                let z_mid = nearness((start.z + end.z) / 2.0);
 
                 objects.push(ZObject::Segment {
                     x1: sx1, y1: sy1, x2: sx2, y2: sy2,
@@ -169,7 +180,7 @@ pub fn render(
 
                     objects.push(ZObject::ArrowHead {
                         points: [(sx2, sy2), c1_s, c2_s],
-                        z: end.z, color: vector_color, filled: true,
+                        z: nearness(end.z), color: vector_color, filled: true,
                     });
                 }
             }
@@ -423,6 +434,43 @@ mod tests {
         let width = ((head[1].0 - head[2].0).powi(2) + (head[1].1 - head[2].1).powi(2)).sqrt();
         let expected = c.vector_arrowhead_length * c.vector_arrowhead_width_ratio * 100.0;
         assert!((width - expected).abs() < 1e-6, "width {} expected {}", width, expected);
+    }
+
+    #[test]
+    fn test_smaller_z_is_drawn_on_top() {
+        // Identity view, x right / y down: the viewer looks along +z, so the
+        // atom at z = -1 is nearer and must come later in the draw list.
+        let atoms = vec![
+            Atom::new("O", 0.0, 0.0, 1.0),
+            Atom::new("S", 0.0, 0.0, -1.0),
+            Atom::new("C", 3.0, 0.0, 0.0),
+        ];
+        let ortep = OrtepMolecule::from_molecule(&Molecule::from_atoms("stack", atoms));
+        let objects = render(&ortep, &ViewState::new(700, 700), &RenderConfig::default());
+        let order: Vec<usize> = objects.iter().filter_map(|o| match o {
+            ZObject::Atom { atom_index, .. } => Some(*atom_index),
+            _ => None,
+        }).collect();
+        let pos = |i: usize| order.iter().position(|&k| k == i).unwrap();
+        assert!(pos(1) > pos(0), "S (z = -1) must be drawn after O (z = +1): {:?}", order);
+    }
+
+    #[test]
+    fn test_picture_is_right_handed() {
+        // Screen axes e_x = right, e_y = down, e_near = towards the viewer.
+        // For a right-handed picture e_x x e_y must point AWAY from the
+        // viewer (y is down), i.e. file +z must be the far side.
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("F", 0.0, 0.0, 1.0),
+        ];
+        let ortep = OrtepMolecule::from_molecule(&Molecule::from_atoms("z", atoms));
+        let objects = render(&ortep, &ViewState::new(700, 700), &RenderConfig::default());
+        let near = |i: usize| objects.iter().find_map(|o| match o {
+            ZObject::Atom { atom_index, z, .. } if *atom_index == i => Some(*z),
+            _ => None,
+        }).unwrap();
+        assert!(near(1) < near(0), "the atom at file +z must be farther than the origin atom");
     }
 
     #[test]
