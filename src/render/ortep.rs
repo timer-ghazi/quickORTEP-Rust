@@ -19,6 +19,25 @@ impl BondKind {
             BondKind::Distance => BondKind::Covalent,
         }
     }
+
+    /// Decode a `Molecule::bond_matrix` entry into a bond kind.
+    ///
+    /// The matrix codes are 1.0 covalent, 0.75 TS, 0.5 NCI and 0.25 distance
+    /// (written by `ui::bond_edit` and `chem::nci`); a value is decoded to the
+    /// nearest code. Zero or negative means "no bond".
+    pub fn from_matrix_value(value: f64) -> Option<BondKind> {
+        if value <= 0.0 {
+            None
+        } else if value >= 0.875 {
+            Some(BondKind::Covalent)
+        } else if value >= 0.625 {
+            Some(BondKind::Ts)
+        } else if value >= 0.375 {
+            Some(BondKind::Nci)
+        } else {
+            Some(BondKind::Distance)
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -77,20 +96,14 @@ impl OrtepMolecule {
         let n = mol.atoms.len();
         for i in 0..n {
             for j in (i + 1)..n {
-                if i < mol.bond_matrix.len()
-                    && j < mol.bond_matrix[i].len()
-                    && mol.bond_matrix[i][j] > 0.0
-                {
-                    // Skip bonds where either atom is invisible
-                    if !atoms[i].visible || !atoms[j].visible {
-                        continue;
+                if i < mol.bond_matrix.len() && j < mol.bond_matrix[i].len() {
+                    if let Some(kind) = BondKind::from_matrix_value(mol.bond_matrix[i][j]) {
+                        // Skip bonds where either atom is invisible
+                        if !atoms[i].visible || !atoms[j].visible {
+                            continue;
+                        }
+                        bonds.push(Bond { atom1: i, atom2: j, kind });
                     }
-                    let kind = if mol.bond_matrix[i][j] >= 1.0 {
-                        BondKind::Covalent
-                    } else {
-                        BondKind::Nci
-                    };
-                    bonds.push(Bond { atom1: i, atom2: j, kind });
                 }
             }
         }
@@ -154,6 +167,38 @@ mod tests {
         mol.bond_matrix[2][0] = 1.0;
         let ortep = OrtepMolecule::from_molecule(&mol);
         assert_eq!(ortep.bonds.len(), 2);
+    }
+
+    #[test]
+    fn test_from_matrix_value_decodes_all_codes() {
+        assert_eq!(BondKind::from_matrix_value(1.0), Some(BondKind::Covalent));
+        assert_eq!(BondKind::from_matrix_value(0.75), Some(BondKind::Ts));
+        assert_eq!(BondKind::from_matrix_value(0.5), Some(BondKind::Nci));
+        assert_eq!(BondKind::from_matrix_value(0.25), Some(BondKind::Distance));
+        assert_eq!(BondKind::from_matrix_value(0.0), None);
+        assert_eq!(BondKind::from_matrix_value(-1.0), None);
+    }
+
+    #[test]
+    fn test_bonds_from_matrix_keep_all_four_kinds() {
+        let atoms = vec![
+            Atom::new("C", 0.0, 0.0, 0.0),
+            Atom::new("C", 1.5, 0.0, 0.0),
+            Atom::new("C", 3.0, 0.0, 0.0),
+            Atom::new("C", 4.5, 0.0, 0.0),
+            Atom::new("C", 6.0, 0.0, 0.0),
+        ];
+        let mut mol = Molecule::from_atoms("chain", atoms);
+        for (i, v) in [1.0, 0.75, 0.5, 0.25].iter().enumerate() {
+            mol.bond_matrix[i][i + 1] = *v;
+            mol.bond_matrix[i + 1][i] = *v;
+        }
+        let ortep = OrtepMolecule::from_molecule(&mol);
+        let kinds: Vec<BondKind> = ortep.bonds.iter().map(|b| b.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![BondKind::Covalent, BondKind::Ts, BondKind::Nci, BondKind::Distance]
+        );
     }
 
     #[test]

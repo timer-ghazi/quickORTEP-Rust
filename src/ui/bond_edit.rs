@@ -152,6 +152,33 @@ mod tests {
     }
 
     #[test]
+    fn test_bond_kind_matrix_value_round_trip() {
+        for kind in [BondKind::Covalent, BondKind::Ts, BondKind::Nci, BondKind::Distance] {
+            let value = bond_kind_to_matrix_value(kind);
+            assert_eq!(BondKind::from_matrix_value(value), Some(kind), "kind {:?}", kind);
+        }
+    }
+
+    #[test]
+    fn test_bond_edits_round_trip_through_snapshot() {
+        // Each kind written by an edit must come back as the same kind in the
+        // OrtepMolecule that the renderer draws.
+        for kind in [BondKind::Covalent, BondKind::Ts, BondKind::Nci, BondKind::Distance] {
+            let atoms = vec![
+                crate::chem::atom::Atom::new("C", 0.0, 0.0, 0.0),
+                crate::chem::atom::Atom::new("C", 1.5, 0.0, 0.0),
+            ];
+            let mut mol = crate::chem::molecule::Molecule::from_atoms("test", atoms);
+            let mut t = BondEditTracker::new();
+            t.record(BondEdit::Add { atom1: 0, atom2: 1, kind });
+            t.apply_to_molecule(&mut mol);
+            let ortep = crate::render::ortep::OrtepMolecule::from_molecule(&mol);
+            assert_eq!(ortep.bonds.len(), 1);
+            assert_eq!(ortep.bonds[0].kind, kind);
+        }
+    }
+
+    #[test]
     fn test_apply_skips_out_of_range() {
         let mut t = BondEditTracker::new();
         t.record(BondEdit::Add { atom1: 10, atom2: 20, kind: BondKind::Covalent });
