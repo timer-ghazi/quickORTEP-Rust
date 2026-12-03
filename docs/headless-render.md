@@ -244,7 +244,7 @@ Bond detection and the non-covalent rules are the viewer's
 | `--no-config` | Ignore config files; built-in defaults only. |
 | `--fog [DENSITY]` | Depth fog (off by default). Bare `--fog` uses the configured density. |
 | `--effects off\|highlights\|shadows\|both` | 3D effects (default `off`). |
-| `--dim-strength F` | **[dim]** How far dimmed atoms fade towards the theme's background colour: 0 = not at all, 1 = all the way. Default: `[dim] strength` of the config file, built-in 0.65. `F` outside 0 to 1 is a usage error. |
+| `--dim-strength F` | **[dim]** How far dimmed atoms fade towards the theme's background colour: 0 = not at all, 1 = all the way. Default: `[dim] strength` of the config file, built-in 0.65. `F` outside 0 to 1, or `--dim-strength` without `--dim` or `--focus`, is a usage error. |
 
 Config handling: geometry and sizes (atoms, bonds, vectors, labels, fog
 density, shadows, highlights, **[surface]** and the sizes and opacities of
@@ -272,12 +272,15 @@ and `Z`) and `quickortep render` (`--dim`, `--focus`) draw it the same way.
 - **What fades:** a dimmed atom's fill, outline and meridians, its shadow and
   highlight (`--effects`), its label, box and text (`--labels`), its
   normal-mode arrow (`--mode`), and its half of each bond.
-- **Bonds:** a bond between a dimmed and an undimmed atom changes colour in
-  the middle of its visible part (the part between the two atom spheres);
-  each half follows its own atom, and the halves are cut so that the change
-  is exactly there. A dashed bond (`nci`) keeps its dashes: each dash follows
-  the half its middle lies in. A bond between two dimmed atoms is dimmed
-  whole.
+- **Bonds:** a bond between a dimmed and an undimmed atom changes colour
+  half way between the two atom spheres, each half following its own atom.
+  The bond is cut into segments as it is without dimming, and the segment
+  across that point is drawn as two pieces of its own width and depth. Where
+  the halves meet, the nearer half is drawn over the other, ending in a round
+  cap as every segment does; in a bond lying in the plane of the screen, the
+  bright half. A dashed bond (`nci`) keeps its dashes: each dash follows the
+  half its middle lies in, and a dash centred on the point stays bright. A
+  bond between two dimmed atoms is dimmed whole.
 - **How:** every colour of a dimmed object is blended `F` of the way towards
   the theme's background colour (`--dim-strength F`). Nothing becomes
   transparent: a dimmed atom stays opaque and still hides what is behind it,
@@ -288,23 +291,28 @@ and `Z`) and `quickortep render` (`--dim`, `--focus`) draw it the same way.
 - **Not dimmed:** selection rings and highlighted bonds (`--select-atoms`,
   `--select-bonds`), and a surface (`--surface`; its own fading is
   `--surface-fade`).
-- **With fog:** a dimmed atom is fogged as well; both blend towards the
-  background colour, so their order does not matter.
-- **Nothing moves:** canvas, scale and the layout JSON are those of the same
-  call without dimming; only colours change.
+- **With fog:** a dimmed atom is fogged as well: first the fog, then the
+  fading, both towards the background colour (the other order could change
+  a colour channel by 1, from rounding).
+- **Nothing moves:** canvas, scale, sizes, depths and the layout JSON are
+  those of the same call without dimming; only colours change.
 - **Warnings:** hidden atoms (`--hide`, `--hydrogens`) are not drawn, dimmed
   or not. For an input that a list applies to, a result with no drawn atom
   dimmed gives the warning `no drawn atom is dimmed`, and one with every drawn
   atom dimmed gives `every drawn atom is dimmed, so nothing stands out`.
 - **In the viewer:** `z` dims every atom outside the selection (click,
-  Shift+click; a selected bond counts as its two atoms); with nothing
-  selected it undims everything. `Z` dims the selected atoms, adding to those
-  already dimmed. Both use up the selection, so `z` right after either
-  undims, and a new selection with `z` moves the focus. Dimming stays across
-  frames and the hydrogen toggle (hidden hydrogens outside the focus are
-  dimmed when shown again), the HUD shows the number of drawn atoms that are
-  dimmed, and the `s` export keeps it. The strength is `[dim] strength` of
-  the config file.
+  Shift+click; a selected bond counts as its two atoms); pressed again with
+  the same selection, or with nothing selected, it undims everything, and
+  with another selection it moves the focus there. `Z` dims the selected
+  atoms, adding to those already dimmed. Neither changes the selection
+  (graphs and bond edits use it). Dimming stays across frames (after `z`,
+  every atom outside the selection is dimmed in every frame, also one that
+  only some frames have), the hydrogen toggle (hidden hydrogens outside the
+  focus are dimmed when shown again) and a reload that leaves the elements
+  and their order the same. The HUD, also in bond edit mode, shows the
+  number of drawn atoms that are dimmed, and the `s` export keeps the
+  dimming. The strength is `[dim] strength` of the config file; the viewer
+  ignores a value outside 0 to 1, with a warning on stderr.
 
 ### Surface (a cloud of points over the molecule)
 
@@ -825,10 +833,17 @@ without the new flags, and the JSON gets no new keys then):
     strength` in the config file (0 to 1, built-in 0.65).
 48. Summary: `atoms_dimmed` per render. Layout JSON: `dimmed` per atom.
 49. Shared code: `OrtepAtom::dimmed` and `ZObject::dimmed`;
-    `molecule_renderer::render` cuts a bond between a dimmed and an undimmed
-    atom in the middle of its visible part; `molecule_renderer::draw_all` and
-    `draw_labels` paint dimmed objects through `render::dim::Faded`, a canvas
-    that blends every colour towards the background; selection overlays are
-    painted unfaded; `RenderConfig::dim_strength`.
-50. Viewer: `z` (dim all but the selection; again: undim) and `Z` (dim the
-    selection); the HUD counts the dimmed atoms; the `s` export keeps them.
+    `bond_renderer::segment_spans` and `SegmentSpan::part` (the segments of
+    `segment_bond`, which is now built from them), so that
+    `molecule_renderer::render` cuts a half-dimmed bond as an undimmed one
+    and splits only the segment across the colour change;
+    `molecule_renderer::draw_all` and `draw_labels` paint dimmed objects
+    through `render::dim::Faded`, a canvas that blends every colour towards
+    the background; selection overlays are painted unfaded;
+    `RenderConfig::dim_strength`.
+50. Viewer: `z` (dim all but the selection; again, or with nothing selected:
+    undim) and `Z` (dim the selection), the selection kept; the HUDs count
+    the dimmed atoms; the `s` export keeps them. A normal-mode arrow is no
+    longer picked as a bond by a click (`zobjects::ARROW_SHAFT`).
+51. An atom list built in code (a `RenderRequest` not made by the parser)
+    that holds atom 0 is a usage error, for every list.

@@ -1,4 +1,6 @@
 mod dispatch;
+mod dimming;
+pub use dimming::Dimming;
 mod render;
 mod export;
 mod frame_nav;
@@ -69,8 +71,8 @@ pub struct AppState {
     pub show_axes: bool,
     pub mode_viewer: ModeViewerState,
     pub manip: Option<BondManipState>,
-    /// Atoms drawn dimmed (0-based), kept across frames (`z`, `Z`).
-    pub dimmed_atoms: std::collections::BTreeSet<usize>,
+    /// Dimmed atoms (`z`, `Z`), kept across frames.
+    pub dimming: Dimming,
     pub zobjects: Vec<ZObject>,
     pub needs_redraw: bool,
     pub file_path: String,
@@ -131,7 +133,7 @@ impl AppState {
             show_axes: false,
             mode_viewer: ModeViewerState::default(),
             manip: None,
-            dimmed_atoms: std::collections::BTreeSet::new(),
+            dimming: Dimming::default(),
             zobjects: Vec::new(),
             needs_redraw: true,
             file_path: file_path.to_string(),
@@ -143,28 +145,6 @@ impl AppState {
     pub(crate) fn refresh_snapshot(&mut self) {
         self.snapshot = self.doc.snapshot(self.show_hydrogens);
         self.apply_dimming();
-    }
-
-    /// Mark the snapshot's atoms that are in `dimmed_atoms`.
-    pub(crate) fn apply_dimming(&mut self) {
-        for (i, atom) in self.snapshot.atoms.iter_mut().enumerate() {
-            atom.dimmed = self.dimmed_atoms.contains(&i);
-        }
-    }
-
-    /// Drawn atoms that are dimmed (hidden hydrogens are not counted).
-    pub fn dimmed_drawn_count(&self) -> usize {
-        self.snapshot.atoms.iter().filter(|a| a.visible && a.dimmed).count()
-    }
-
-    /// The selected atoms, with both atoms of every selected bond (0-based).
-    pub(crate) fn selected_atom_set(&self) -> std::collections::BTreeSet<usize> {
-        let mut atoms: std::collections::BTreeSet<usize> = self.selection.selected_atoms.iter().copied().collect();
-        for &(i, j) in &self.selection.selected_bonds {
-            atoms.insert(i);
-            atoms.insert(j);
-        }
-        atoms
     }
 }
 

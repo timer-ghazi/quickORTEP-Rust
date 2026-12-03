@@ -1,6 +1,35 @@
 use super::color::Color;
 use super::zobjects::ZObject;
 
+/// One segment of a bond, as `segment_bond` draws it: the part of the bond
+/// from `t0` to `t1` (fractions of p1 -> p2, with the overlap at inner
+/// joints), at depth `z`, `thickness` pixels wide.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SegmentSpan {
+    pub t0: f64,
+    pub t1: f64,
+    pub z: f64,
+    pub thickness: f64,
+}
+
+impl SegmentSpan {
+    /// The drawn segment for the part of this span from `t0` to `t1`
+    /// (fractions of p1 -> p2): any part has the span's depth and width.
+    pub fn part(&self, p1: [f64; 3], p2: [f64; 3], t0: f64, t1: f64, color: Color, bond_id: (usize, usize)) -> ZObject {
+        let dx = p2[0] - p1[0];
+        let dy = p2[1] - p1[1];
+        ZObject::Segment {
+            x1: p1[0] + t0 * dx, y1: p1[1] + t0 * dy,
+            x2: p1[0] + t1 * dx, y2: p1[1] + t1 * dy,
+            z: self.z,
+            thickness: self.thickness,
+            color,
+            bond_id,
+            dimmed: false,
+        }
+    }
+}
+
 /// Generate bond segments for z-ordered rendering.
 ///
 /// `p1`, `p2`: screen-space [x, y] + world-space z.
@@ -22,6 +51,27 @@ pub fn segment_bond(
     bond_id: (usize, usize),
     dashed: bool,
 ) -> Vec<ZObject> {
+    segment_spans(p1, p2, clip_start, clip_end, base_thickness, segment_length, min_taper, taper_range, z_taper_scale, dashed)
+        .iter()
+        .map(|s| s.part(p1, p2, s.t0, s.t1, color, bond_id))
+        .collect()
+}
+
+/// The segments `segment_bond` draws, before they become `ZObject`s (same
+/// arguments, without colour and bond).
+#[allow(clippy::too_many_arguments)]
+pub fn segment_spans(
+    p1: [f64; 3],
+    p2: [f64; 3],
+    clip_start: f64,
+    clip_end: f64,
+    base_thickness: f64,
+    segment_length: f64,
+    min_taper: f64,
+    taper_range: f64,
+    z_taper_scale: f64,
+    dashed: bool,
+) -> Vec<SegmentSpan> {
     let dx = p2[0] - p1[0];
     let dy = p2[1] - p1[1];
     let dz = p2[2] - p1[2];
@@ -48,7 +98,7 @@ pub fn segment_bond(
     // Determine which end is closer to viewer (higher z = closer)
     let front_at_p1 = p1[2] > p2[2];
 
-    let mut segments = Vec::with_capacity(num_segments);
+    let mut spans = Vec::with_capacity(num_segments);
 
     for i in 0..num_segments {
         if dashed && i % 2 == 1 {
@@ -64,12 +114,7 @@ pub fn segment_bond(
         let t0_draw = if i > 0 { t0 - overlap } else { t0 };
         let t1_draw = if i < num_segments - 1 { t1 + overlap } else { t1 };
 
-        let x0 = p1[0] + t0_draw * dx;
-        let y0 = p1[1] + t0_draw * dy;
         let z0 = p1[2] + t0 * dz;
-
-        let x1 = p1[0] + t1_draw * dx;
-        let y1 = p1[1] + t1_draw * dy;
         let z1 = p1[2] + t1 * dz;
 
         let z_mid = (z0 + z1) / 2.0;
@@ -89,18 +134,12 @@ pub fn segment_bond(
             base_thickness
         };
 
-        segments.push(ZObject::Segment {
-            x1: x0, y1: y0, x2: x1, y2: y1,
-            z: z_mid,
-            thickness: thickness.max(1.0),
-            color,
-            bond_id,
-            dimmed: false,
-        });
+        spans.push(SegmentSpan { t0: t0_draw, t1: t1_draw, z: z_mid, thickness: thickness.max(1.0) });
     }
 
-    segments
+    spans
 }
+
 
 #[cfg(test)]
 mod tests {

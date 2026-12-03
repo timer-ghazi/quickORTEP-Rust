@@ -82,6 +82,8 @@ pub fn hit_test(x: f64, y: f64, zobjects: &[ZObject], bond_tolerance: f64) -> Op
                     return Some(HitResult::Atom(*atom_index));
                 }
             }
+            // a normal-mode arrow belongs to no bond
+            ZObject::Segment { bond_id, .. } if *bond_id == crate::render::zobjects::ARROW_SHAFT => {}
             ZObject::Segment { x1, y1, x2, y2, thickness, bond_id, .. } => {
                 let dist = point_to_segment_distance(x, y, *x1, *y1, *x2, *y2);
                 if dist <= thickness / 2.0 + bond_tolerance {
@@ -122,6 +124,13 @@ mod tests {
 
     fn make_segment(x1: f64, y1: f64, x2: f64, y2: f64, z: f64, bond_id: (usize, usize)) -> ZObject {
         ZObject::Segment { x1, y1, x2, y2, z, thickness: 4.0, color: Color::WHITE, bond_id, dimmed: false }
+    }
+
+    #[test]
+    fn an_arrow_shaft_is_not_a_bond() {
+        // normal-mode arrows are drawn as segments with no bond of their own
+        let objects = vec![make_segment(0.0, 0.0, 100.0, 0.0, 0.0, crate::render::zobjects::ARROW_SHAFT)];
+        assert_eq!(hit_test(50.0, 0.0, &objects, 2.0), None);
     }
 
     #[test]

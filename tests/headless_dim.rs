@@ -131,7 +131,7 @@ fn a_list_with_at_n_applies_to_that_input_only() {
 #[test]
 fn bad_lists_and_strengths_are_usage_errors() {
     let d = tempfile::tempdir().unwrap();
-    let cases: [(&[&str], &str); 7] = [
+    let cases: [(&[&str], &str); 8] = [
         (&["--focus", "1-12"], "--focus: atom 12 out of range"),
         (&["--dim", "0"], "atom numbers are 1-based"),
         (&["--dim", "2@3"], "--dim 2@3: input 3 out of range"),
@@ -139,6 +139,7 @@ fn bad_lists_and_strengths_are_usage_errors() {
         (&["--dim", "1", "--dim-strength", "1.5"], "--dim-strength 1.5: must be a number from 0 to 1"),
         (&["--dim", "1", "--dim-strength", "-0.1"], "--dim-strength -0.1: must be a number from 0 to 1"),
         (&["--dim", "1", "--dim-strength", "nan"], "--dim-strength NaN: must be a number from 0 to 1"),
+        (&["--dim-strength", "0.5"], "--dim-strength needs --dim LIST or --focus LIST"),
     ];
     for (extra, needle) in cases {
         let mut args = vec!["render", "--no-config"];
@@ -240,4 +241,31 @@ fn dimming_moves_nothing() {
         atom.as_object_mut().unwrap().remove("dimmed");
     }
     assert_eq!(ma, mb);
+}
+
+#[test]
+fn dimming_moves_nothing_with_one_segment_per_bond() {
+    // a tilted bond drawn as one long segment: cutting it differently for the
+    // colour change would change its width and depth, and so the fitted scale
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("tilted.xyz"), "2\ntilted\nC -1 0 -1\nC 1 0 1\n").unwrap();
+    std::fs::write(
+        d.path().join("long.toml"),
+        "[atoms]\nscale = 0.12\n[bonds.covalent]\nsegment_length = 4.0\nthickness = 0.8\n",
+    )
+    .unwrap();
+    let common = [
+        "render", "tilted.xyz", "tilted.xyz", "--no-align", "--view", "file", "--config", "long.toml", "--bond", "1-2",
+        "--fit", "400x120",
+    ];
+    let mut plain: Vec<&str> = common.to_vec();
+    plain.extend(["-o", "a-{n}.svg"]);
+    let mut dimmed: Vec<&str> = common.to_vec();
+    dimmed.extend(["--dim", "1@2", "--dim-strength", "0", "-o", "b-{n}.svg"]);
+    let a = ok_json(d.path(), &plain);
+    let b = ok_json(d.path(), &dimmed);
+    assert_eq!(a["scale_px_per_angstrom"], b["scale_px_per_angstrom"]);
+    for i in 0..2 {
+        assert_eq!(a["renders"][i]["canvas"], b["renders"][i]["canvas"], "input {}", i + 1);
+    }
 }

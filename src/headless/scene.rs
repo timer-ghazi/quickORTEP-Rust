@@ -228,6 +228,10 @@ pub const MAX_MODE_SCALE: f64 = 1000.0;
 
 /// Every number of an atom list must be an atom of this input.
 fn check_list(n_atoms: usize, list: &AtomList, flag: &str, input: &str) -> Result<(), HeadlessError> {
+    // the parser refuses 0; a list built in code can still hold it
+    if list.min() == Some(0) {
+        return Err(HeadlessError::usage(format!("{}: atom 0: atom numbers are 1-based", flag)));
+    }
     match list.max() {
         Some(max) if max > n_atoms => Err(HeadlessError::usage(format!(
             "{}: atom {} out of range ('{}' has {} atoms: 1-{})",
@@ -553,4 +557,18 @@ pub fn build_structure(
         selection,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atom_zero_in_a_list_is_a_usage_error() {
+        // the command line never makes one, but a RenderRequest built in code can
+        let e = check_list(9, &AtomList::from_atoms(&[0, 3]), "--dim", "x.xyz").unwrap_err();
+        assert!(matches!(e, HeadlessError::Usage(_)), "{:?}", e);
+        assert!(e.to_string().contains("atom numbers are 1-based"), "{}", e);
+        assert!(check_list(9, &AtomList::from_atoms(&[1, 9]), "--dim", "x.xyz").is_ok());
+    }
 }

@@ -21,6 +21,9 @@ pub enum ZObject {
     },
 }
 
+/// `bond_id` of the shaft of a normal-mode arrow (it belongs to no bond).
+pub const ARROW_SHAFT: (usize, usize) = (usize::MAX, usize::MAX);
+
 impl ZObject {
     pub fn z(&self) -> f64 {
         match self {

@@ -538,6 +538,7 @@ pub fn process_drag(
 /// Draw an orange status bar at the top of the window showing the current mode.
 /// Draw the manipulation-mode HUD (replaces normal HUD while in manip mode).
 /// Uses a warm amber tint and shows only edit-relevant information.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_manip_hud(
     canvas: &mut dyn Canvas,
     state: &BondManipState,
@@ -547,6 +548,7 @@ pub fn draw_manip_hud(
     font_size: f64,
     line_height: f64,
     hud_x: f64,
+    dimmed: usize,
 ) {
     let (_w, h) = canvas.size();
     let hud_color = Color::new(255, 190, 100); // warm amber for edit mode
@@ -560,7 +562,9 @@ pub fn draw_manip_hud(
 
     // Header (bold, on its own line)
     bold_lines.push(("BOND EDIT MODE".to_string(), hud_color));
-    lines.push(("Enter: apply | Esc: cancel | ?: help".to_string(), hud_color));
+    // dimmed atoms are counted as in the normal HUD
+    let keys = "Enter: apply | Esc: cancel | ?: help";
+    lines.push((if dimmed > 0 { format!("{} | Dimmed: {}", keys, dimmed) } else { keys.to_string() }, hud_color));
 
     // Bond line: "AX-BY: x.xxx A" + gesture-specific suffix
     let bond_line = match state.gesture {

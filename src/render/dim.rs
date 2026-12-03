@@ -4,10 +4,14 @@
 //! An atom is dimmed by its `OrtepAtom::dimmed` flag. The renderer passes the
 //! flag on to everything drawn for that atom (`ZObject::dimmed`): the atom
 //! itself, its half of each bond and its normal-mode arrow. A bond between a
-//! dimmed and an undimmed atom is cut at the middle of its visible part (the
-//! part between the two atom spheres), each half following its own atom; a
-//! dashed bond keeps its dashes, each dash following the half its middle lies
-//! in (`molecule_renderer::render`).
+//! dimmed and an undimmed atom is cut into segments exactly as it would be
+//! undimmed; the segment across the point half way between the two atom
+//! spheres becomes two pieces with that segment's depth and width, so dimming
+//! changes no geometry. Where the halves meet, the nearer half is drawn over
+//! the other (in the screen plane, the bright half), ending in a round cap as
+//! every segment does. A dashed bond keeps its dashes: each dash follows the
+//! half its middle lies in, and a dash centred on that point stays bright
+//! (`molecule_renderer::render`).
 //!
 //! When a dimmed object is painted, every colour of it (fill, outline,
 //! meridians, shadow, highlight, label box and text) is blended
@@ -16,7 +20,8 @@
 //! seen through a veil of background colour: it stays opaque and still hides
 //! what is behind it, and since it needs no alpha channel the X11 window shows
 //! it exactly like the SVG. Selection rings are not faded. With fog, a dimmed
-//! atom is fogged as well; both blend towards the background colour.
+//! atom is fogged as well: fog first, then the fading, both towards the
+//! background colour.
 
 use super::canvas::Canvas;
 use super::color::Color;

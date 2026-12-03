@@ -345,7 +345,7 @@ struct RenderArgs {
     #[arg(long, value_enum, value_name = "MODE", default_value_t = EffectsArg::Off, help_heading = "Style")]
     effects: EffectsArg,
 
-    /// How far dimmed atoms (--dim, --focus) fade towards the theme's background colour, also with --transparent: 0 = not at all, 1 = all the way [default: [dim] strength of the config file, built-in 0.65]
+    /// How far dimmed atoms (--dim, --focus) fade towards the theme's background colour, also with --transparent: 0 = not at all, 1 = all the way. Needs --dim or --focus [default: [dim] strength of the config file, built-in 0.65]
     #[arg(long, value_name = "F", allow_negative_numbers = true, help_heading = "Style")]
     dim_strength: Option<f64>,
 

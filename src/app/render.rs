@@ -76,6 +76,7 @@ impl AppState {
                 self.config.hud_font_size,
                 self.config.hud_line_spacing,
                 self.config.hud_x,
+                self.dimmed_drawn_count(),
             );
         } else {
             let relative_energy_kcal = {
@@ -188,7 +189,7 @@ fn draw_help(canvas: &mut dyn Canvas) {
         ("                     # => toggle atom labels", c),
         ("  References:        g => toggle grid          a => toggle axes", c),
         ("  Fog Effects:       f => toggle fog           ( / ) => adjust fog density", c),
-        ("  Dimming:           z => dim all but the selection (none selected: undim)", c),
+        ("  Dimming:           z => dim all but the selection (z again: undim)", c),
         ("                     Z => dim the selected atoms", c),
         ("  Theme Cycling:     C => cycle themes (Sci-Fi/Light/Dark/Matrix/Print)", c),
         ("", c),

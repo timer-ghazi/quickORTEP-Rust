@@ -1,6 +1,6 @@
 //! Dimming in the interactive viewer: `z` dims every atom outside the
-//! selection (pressed again, it undims everything), `Z` dims the selected
-//! atoms. Drives the viewer's own key bindings, commands and frame rendering
+//! selection (pressed again, or with nothing selected, it undims everything),
+//! `Z` dims the selected atoms; both leave the selection as it is. Drives the viewer's own key bindings, commands and frame rendering
 //! (`AppState`), and its SVG export, without a window.
 
 use quickortep::app::AppState;
@@ -9,15 +9,21 @@ use quickortep::command::Command;
 use quickortep::input::keyboard::keysym_to_command;
 use quickortep::render::config::RenderConfig;
 use quickortep::render::svg::SvgCanvas;
+use quickortep::ui::graph::GraphMode;
+use std::path::Path;
 
 const Z: u32 = 0x7a; // z
 const SHIFT_Z: u32 = 0x5a; // Z
 
 fn viewer(name: &str) -> AppState {
-    let path = format!("{}/test_data/{}", env!("CARGO_MANIFEST_DIR"), name);
-    let parsed = quickortep::parsers::load_file(&path).unwrap();
-    let trajectory = Trajectory::new(parsed.raw_frames, parsed.metadata, &path);
-    let mut app = AppState::new(trajectory, &path, RenderConfig::print()).unwrap();
+    viewer_at(Path::new(&format!("{}/test_data/{}", env!("CARGO_MANIFEST_DIR"), name)))
+}
+
+fn viewer_at(path: &Path) -> AppState {
+    let path = path.to_str().unwrap();
+    let parsed = quickortep::parsers::load_file(path).unwrap();
+    let trajectory = Trajectory::new(parsed.raw_frames, parsed.metadata, path);
+    let mut app = AppState::new(trajectory, path, RenderConfig::print()).unwrap();
     app.show_grid = false;
     app
 }
@@ -45,7 +51,7 @@ fn z_dims_every_atom_outside_the_selection_and_z_again_undims() {
     app.selection.selected_atoms = vec![0, 1, 2];
     press(&mut app, Z);
     assert_eq!(dimmed(&app), vec![3, 4, 5, 6, 7, 8]);
-    assert!(app.selection.selected_atoms.is_empty(), "the selection is used up");
+    assert_eq!(app.selection.selected_atoms, vec![0, 1, 2], "the selection stays");
     press(&mut app, Z);
     assert!(dimmed(&app).is_empty());
 }
@@ -67,7 +73,8 @@ fn shift_z_dims_the_selected_atoms_and_adds_up() {
     app.selection.selected_atoms = vec![4, 5];
     press(&mut app, SHIFT_Z);
     assert_eq!(dimmed(&app), vec![3, 4, 5]);
-    // z undims everything once something is dimmed
+    // z with nothing selected undims everything
+    app.selection.clear();
     press(&mut app, Z);
     assert!(dimmed(&app).is_empty());
 }
@@ -105,7 +112,8 @@ fn the_viewer_draws_dimmed_atoms_faded_and_counts_them() {
     // carbon (200,200,200) half way to white; the other carbon unchanged
     assert!(svg.contains("fill=\"#e3e3e3\"/>"), "{}", svg);
     assert!(svg.contains("fill=\"#c8c8c8\"/>"));
-    assert!(svg.contains("Dimmed: 1"), "the HUD says how many atoms are dimmed");
+    // the end of the HUD line (the message panel may say "Dimmed" too)
+    assert!(svg.contains("| Dimmed: 1</text>"), "the HUD says how many atoms are dimmed");
 }
 
 #[test]
@@ -136,7 +144,7 @@ fn z_with_a_new_selection_moves_the_focus() {
     app.selection.selected_atoms = vec![2, 8];
     press(&mut app, Z);
     assert_eq!(dimmed(&app), vec![0, 1, 3, 4, 5, 6, 7]);
-    // nothing selected now: z undims
+    // the same selection again: z undims
     press(&mut app, Z);
     assert!(dimmed(&app).is_empty());
 }
@@ -148,7 +156,78 @@ fn the_hud_counts_only_drawn_dimmed_atoms() {
     press(&mut app, Z); // dims C1, O2 and the six H
     app.dispatch(Command::ToggleHydrogens); // H hidden: C1 and O2 drawn dimmed
     let svg = frame_svg(&mut app);
-    assert!(svg.contains("Dimmed: 2"), "{}", svg);
+    assert!(svg.contains("| Dimmed: 2</text>"), "{}", svg);
     app.dispatch(Command::ToggleHydrogens); // H back, still dimmed
     assert_eq!(dimmed(&app), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+}
+
+#[test]
+fn dimming_keeps_the_selection_so_a_bond_length_graph_stays() {
+    // the graph measures the selected atoms; z and Z must not take them away
+    let mut app = viewer("IRC-ex.xyz");
+    app.selection.selected_atoms = vec![0, 1];
+    app.dispatch(Command::CycleGraph);
+    assert_eq!(app.graph.mode, GraphMode::BondLength);
+    press(&mut app, Z);
+    press(&mut app, SHIFT_Z);
+    frame_svg(&mut app); // the graph is rebuilt when drawn
+    assert_eq!(app.graph.mode, GraphMode::BondLength);
+}
+
+#[test]
+fn a_selected_bond_with_atoms_out_of_range_counts_as_nothing() {
+    let mut app = viewer("ethanol.xyz");
+    app.selection.selected_bonds = vec![(usize::MAX, usize::MAX)];
+    press(&mut app, Z);
+    press(&mut app, SHIFT_Z);
+    assert!(dimmed(&app).is_empty());
+}
+
+#[test]
+fn reloading_a_file_with_other_atoms_undims() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("co.xyz");
+    std::fs::write(&path, "2\nCO\nC 0 0 0\nO 1.13 0 0\n").unwrap();
+    let mut app = viewer_at(&path);
+    app.selection.selected_atoms = vec![1];
+    press(&mut app, SHIFT_Z);
+    assert_eq!(dimmed(&app), vec![1]);
+    // the same atoms in a new geometry: still dimmed
+    std::fs::write(&path, "2\nCO\nC 0 0 0\nO 1.20 0 0\n").unwrap();
+    app.dispatch(Command::ReloadFile);
+    assert_eq!(dimmed(&app), vec![1]);
+    // rows swapped: atom 2 is now a carbon, so the dimming no longer applies
+    std::fs::write(&path, "2\nOC\nO 0 0 0\nC 1.13 0 0\n").unwrap();
+    app.dispatch(Command::ReloadFile);
+    assert!(dimmed(&app).is_empty());
+}
+
+#[test]
+fn z_keeps_only_the_selection_bright_in_frames_with_other_atoms() {
+    // frame 1 has an oxygen that frame 2 lacks
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("variable.xyz");
+    std::fs::write(&path, "3\nwith O\nC 0 0 0\nC 1.5 0 0\nO 2.9 0 0\n2\nwithout\nC 0 0 0\nC 1.5 0 0\n").unwrap();
+    let mut app = viewer_at(&path);
+    app.dispatch(Command::LastFrame);
+    assert_eq!(app.snapshot.atoms.len(), 2);
+    app.selection.selected_atoms = vec![0];
+    press(&mut app, Z);
+    assert_eq!(dimmed(&app), vec![1]);
+    app.dispatch(Command::FirstFrame);
+    assert_eq!(dimmed(&app), vec![1, 2], "the oxygen is outside the focus too");
+}
+
+#[test]
+fn the_bond_edit_hud_also_counts_the_dimmed_atoms() {
+    let mut app = viewer("ethanol.xyz");
+    app.selection.selected_atoms = vec![2];
+    press(&mut app, SHIFT_Z);
+    app.selection.clear();
+    app.selection.selected_bonds = vec![(0, 1)];
+    app.dispatch(Command::EnterBondManip);
+    assert!(app.manip.is_some(), "in bond edit mode");
+    let svg = frame_svg(&mut app);
+    assert!(svg.contains("BOND EDIT MODE"));
+    assert!(svg.contains("?: help | Dimmed: 1</text>"), "{}", svg);
 }

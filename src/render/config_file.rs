@@ -511,7 +511,14 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
 
     // Overlay dimming params
     if let Some(d) = &cf.dim {
-        if let Some(v) = d.strength { rc.dim_strength = v; }
+        if let Some(v) = d.strength {
+            // headless runs stop at such a value (headless::config); the viewer goes on
+            if v.is_finite() && (0.0..=1.0).contains(&v) {
+                rc.dim_strength = v;
+            } else {
+                eprintln!("Warning: [dim] strength = {} must be from 0 to 1; using {}", v, rc.dim_strength);
+            }
+        }
     }
 
     // Overlay interaction params
@@ -583,6 +590,16 @@ mod tests {
     use super::*;
     use crate::render::color::Color;
     use crate::render::config::ThemeName;
+
+    #[test]
+    fn a_dim_strength_outside_0_to_1_is_not_used() {
+        for text in ["nan", "inf", "1.5", "-0.1"] {
+            let cf: ConfigFile = toml::from_str(&format!("[dim]\nstrength = {}\n", text)).unwrap();
+            assert_eq!(resolve(&cf).dim_strength, crate::render::dim::DEFAULT_STRENGTH, "{}", text);
+        }
+        let cf: ConfigFile = toml::from_str("[dim]\nstrength = 0.3\n").unwrap();
+        assert_eq!(resolve(&cf).dim_strength, 0.3);
+    }
 
     #[test]
     fn test_empty_config_resolves_to_scifi_defaults() {

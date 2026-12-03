@@ -66,7 +66,7 @@ quickortep path/to/calc.out      # ORCA output
 | `s` | Export SVG |
 | `x` | Export XYZ |
 | `C` | Cycle themes |
-| `z` | Dim all atoms outside the selection (nothing selected: undim) |
+| `z` | Dim all atoms outside the selection (again: undim) |
 | `Z` | Dim the selected atoms |
 | `?` | Help overlay |
 | `q/Esc` | Quit |

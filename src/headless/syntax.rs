@@ -266,6 +266,10 @@ impl AtomList {
         self.ranges.iter().map(|&(_, b)| b).max()
     }
 
+    pub fn min(&self) -> Option<usize> {
+        self.ranges.iter().map(|&(a, _)| a).min()
+    }
+
     /// Append another list (repeated flags).
     pub fn extend(&mut self, other: &AtomList) {
         self.ranges.extend_from_slice(&other.ranges);

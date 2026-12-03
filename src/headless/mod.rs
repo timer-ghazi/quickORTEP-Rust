@@ -400,6 +400,11 @@ fn validate(req: &RenderRequest) -> Result<(), HeadlessError> {
                 f
             )));
         }
+        if !req.draw.dimming() {
+            return Err(HeadlessError::usage(
+                "--dim-strength needs --dim LIST or --focus LIST (the atoms to dim)",
+            ));
+        }
     }
     if !(req.pad.is_finite() && (0.0..=MAX_PAD).contains(&req.pad)) {
         return Err(HeadlessError::usage(format!("--pad {}: must be a number from 0 to {} (px)", req.pad, MAX_PAD)));
@@ -1255,7 +1260,7 @@ mod tests {
         let ends: Vec<(f64, f64)> = objects
             .iter()
             .filter_map(|o| match o {
-                ZObject::Segment { x2, y2, bond_id, .. } if *bond_id == (usize::MAX, usize::MAX) => Some((*x2, *y2)),
+                ZObject::Segment { x2, y2, bond_id, .. } if *bond_id == crate::render::zobjects::ARROW_SHAFT => Some((*x2, *y2)),
                 _ => None,
             })
             .collect();

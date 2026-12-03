@@ -98,50 +98,70 @@ pub fn render(
         let z_taper_scale = if dist_3d > 0.001 { (dz_abs / dist_3d).min(1.0) } else { 0.0 };
 
         let dashed = bond.kind == super::ortep::BondKind::Nci;
-        let cut = |from: f64, to: f64| {
-            super::bond_renderer::segment_bond(
-                [sx1, sy1, nearness(p1.z)],
-                [sx2, sy2, nearness(p2.z)],
-                from,
-                to,
-                base_thickness * view.scale,
-                if dashed { config.nci_segment_length * view.scale } else { config.segment_length * view.scale },
-                config.min_taper,
-                config.taper_range,
-                z_taper_scale,
-                bond_color,
-                (bond.atom1, bond.atom2),
-                dashed,
-            )
-        };
-
-        // Dimming (see `render::dim`): each half of the bond follows its own
-        // atom; the halves meet in the middle of the visible part.
+        let (q1, q2) = ([sx1, sy1, nearness(p1.z)], [sx2, sy2, nearness(p2.z)]);
+        let spans = super::bond_renderer::segment_spans(
+            q1,
+            q2,
+            clip_start,
+            clip_end,
+            base_thickness * view.scale,
+            if dashed { config.nci_segment_length * view.scale } else { config.segment_length * view.scale },
+            config.min_taper,
+            config.taper_range,
+            z_taper_scale,
+            dashed,
+        );
+        let id = (bond.atom1, bond.atom2);
         let (dim1, dim2) = (a1.dimmed, a2.dimmed);
-        let middle = (clip_start + clip_end) / 2.0;
-        if dim1 != dim2 && !dashed {
-            // two runs of segments, so the change of colour is exactly in the middle
-            for (from, to, dimmed) in [(clip_start, middle, dim1), (middle, clip_end, dim2)] {
-                let mut half = cut(from, to);
-                half.iter_mut().for_each(|s| s.set_dimmed(dimmed));
-                objects.extend(half);
+        if dim1 == dim2 {
+            for s in &spans {
+                let mut segment = s.part(q1, q2, s.t0, s.t1, bond_color, id);
+                segment.set_dimmed(dim1);
+                objects.push(segment);
             }
         } else {
-            let mut segments = cut(clip_start, clip_end);
-            if dim1 || dim2 {
-                // a dash (or any segment) follows the half its middle lies in
-                let (ux, uy) = (sx2 - sx1, sy2 - sy1);
-                let len2 = (ux * ux + uy * uy).max(f64::MIN_POSITIVE);
-                for s in segments.iter_mut() {
-                    if let ZObject::Segment { x1, y1, x2, y2, .. } = s {
-                        let (mx, my) = ((*x1 + *x2) / 2.0, (*y1 + *y2) / 2.0);
-                        let t = ((mx - sx1) * ux + (my - sy1) * uy) / len2;
-                        let dimmed = if t < middle { dim1 } else { dim2 };
-                        s.set_dimmed(dimmed);
+            // Dimming (see `render::dim`): the bond is cut as it is undimmed, and
+            // each half follows its own atom. The colour changes half way between
+            // the two atom spheres (the clamps above only keep a bond drawn).
+            let split = if dist_3d > 0.001 {
+                (0.5 + (r1_world - r2_world) / (2.0 * dist_3d)).clamp(clip_start, clip_end)
+            } else {
+                0.5
+            };
+            // Where the halves meet, the nearer half is drawn over the other (its
+            // pieces go last; equal depths keep this order); in the screen
+            // plane, the bright half.
+            let p1_on_top = match super::zobjects::z_key(q1[2]).total_cmp(&super::zobjects::z_key(q2[2])) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => !dim1,
+            };
+            let (mut under, mut over) = (Vec::new(), Vec::new());
+            let mut put = |s: &super::bond_renderer::SegmentSpan, t0: f64, t1: f64, on_p1: bool| {
+                let mut piece = s.part(q1, q2, t0, t1, bond_color, id);
+                piece.set_dimmed(if on_p1 { dim1 } else { dim2 });
+                if on_p1 == p1_on_top { over.push(piece) } else { under.push(piece) }
+            };
+            for s in &spans {
+                if dashed {
+                    // a dash follows the half its middle lies in; one centred on
+                    // the middle stays bright
+                    let mid = (s.t0 + s.t1) / 2.0;
+                    let on_p1 = if (mid - split).abs() < 1e-9 { !dim1 } else { mid < split };
+                    put(s, s.t0, s.t1, on_p1);
+                } else {
+                    // a segment across the middle is drawn as two pieces, with its
+                    // own depth and width
+                    if s.t0 < split {
+                        put(s, s.t0, s.t1.min(split), true);
+                    }
+                    if s.t1 > split {
+                        put(s, s.t0.max(split), s.t1, false);
                     }
                 }
             }
-            objects.extend(segments);
+            objects.extend(under);
+            objects.extend(over);
         }
     }
 
@@ -172,7 +192,7 @@ pub fn render(
                 objects.push(ZObject::Segment {
                     x1: sx1, y1: sy1, x2: sx2, y2: sy2,
                     z: z_mid, thickness: shaft_thickness,
-                    color: vector_color, bond_id: (usize::MAX, usize::MAX),
+                    color: vector_color, bond_id: super::zobjects::ARROW_SHAFT,
                     dimmed: atom.dimmed,
                 });
 
@@ -639,10 +659,13 @@ mod tests {
     fn a_dashed_bond_keeps_its_dashes_and_each_dash_follows_its_middle() {
         // 0.5 = non-covalent contact (dashed); long enough for several dashes
         let config = RenderConfig::default();
-        let plain = segments(&render(&pair("O", "H", 2.6, 0.5, [false, false]), &ViewState::new(700, 700), &config));
+        let mut plain = segments(&render(&pair("O", "H", 2.6, 0.5, [false, false]), &ViewState::new(700, 700), &config));
         let o = pair("O", "H", 2.6, 0.5, [false, true]);
         let split = visible_middle_x(&o, 2.6, &config);
-        let half = segments(&render(&o, &ViewState::new(700, 700), &config));
+        let mut half = segments(&render(&o, &ViewState::new(700, 700), &config));
+        // compared by position: the drawing order puts one half on top
+        plain.sort_by(|a, b| a.0.total_cmp(&b.0));
+        half.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert!(plain.len() >= 3, "{:?}", plain);
         assert_eq!(plain.len(), half.len(), "the dash pattern is unchanged");
         for (p, h) in plain.iter().zip(&half) {
@@ -748,5 +771,129 @@ mod tests {
         let seg_count = objects.iter().filter(|o| matches!(o, ZObject::Segment { .. })).count();
         assert_eq!(atom_count, 2);
         assert!(seg_count > 0);
+    }
+
+    /// Two atoms `d` Angstrom apart on a line at 45 degrees to the screen
+    /// (rising in x and z), bonded; `dim` as for `pair`.
+    fn tilted_pair(a: &str, b: &str, d: f64, dim: [bool; 2]) -> OrtepMolecule {
+        let h = d / 2f64.sqrt() / 2.0;
+        let atoms = vec![Atom::new(a, -h, 0.0, -h), Atom::new(b, h, 0.0, h)];
+        let mut mol = Molecule::from_atoms("tilted", atoms);
+        mol.bond_matrix[0][1] = 1.0;
+        mol.bond_matrix[1][0] = 1.0;
+        let mut o = OrtepMolecule::from_molecule(&mol);
+        assert_eq!(o.bonds.len(), 1);
+        o.atoms[0].dimmed = dim[0];
+        o.atoms[1].dimmed = dim[1];
+        o
+    }
+
+    /// Bond segments in drawing order: (x1, y1, x2, y2, depth, thickness, dimmed).
+    #[allow(clippy::type_complexity)]
+    fn bond_lines(objects: &[ZObject]) -> Vec<(f64, f64, f64, f64, f64, f64, bool)> {
+        objects.iter().filter_map(|o| match o {
+            ZObject::Segment { x1, y1, x2, y2, z, thickness, dimmed, .. } => Some((*x1, *y1, *x2, *y2, *z, *thickness, *dimmed)),
+            _ => None,
+        }).collect()
+    }
+
+    fn close(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
+    }
+
+    #[test]
+    fn a_half_dimmed_bond_keeps_the_segments_of_the_undimmed_bond() {
+        // one segment per bond: cutting the halves separately would change the
+        // widths and depths, and with them the fitted size and what is on top
+        let config = RenderConfig { segment_length: 4.0, ..RenderConfig::default() };
+        let view = ViewState::new(700, 700);
+        let plain = bond_lines(&render(&tilted_pair("C", "C", 1.5, [false, false]), &view, &config));
+        assert_eq!(plain.len(), 1);
+        let (ax, ay, bx, by, z, thickness, _) = plain[0];
+        for dim in [[true, false], [false, true]] {
+            let pieces = bond_lines(&render(&tilted_pair("C", "C", 1.5, dim), &view, &config));
+            assert_eq!(pieces.len(), 2, "{:?}: the segment is split in two", dim);
+            for p in &pieces {
+                assert_eq!((p.4, p.5), (z, thickness), "{:?}: depth and width of the undimmed segment", dim);
+            }
+            assert_ne!(pieces[0].6, pieces[1].6);
+            // together the pieces cover the undimmed segment, meeting at one point
+            let ends: Vec<(f64, f64)> = pieces.iter().flat_map(|p| [(p.0, p.1), (p.2, p.3)]).collect();
+            assert!(ends.iter().any(|&e| close(e, (ax, ay))) && ends.iter().any(|&e| close(e, (bx, by))), "{:?}: {:?}", dim, pieces);
+            let inner: Vec<(f64, f64)> = ends.into_iter().filter(|&e| !close(e, (ax, ay)) && !close(e, (bx, by))).collect();
+            assert!(inner.len() == 2 && close(inner[0], inner[1]), "{:?}: {:?}", dim, pieces);
+        }
+    }
+
+    #[test]
+    fn next_to_a_big_atom_the_colour_changes_half_way_between_the_spheres() {
+        // Cs covers more than 49 % of a 1.5 Angstrom bond, where the start of
+        // the drawn bond is clamped; the colour change ignores the clamp
+        let config = RenderConfig::default();
+        let o = pair("Cs", "H", 1.5, 1.0, [false, true]);
+        assert!(o.atoms[0].covalent_radius * config.atom_scale / 1.5 > 0.49, "the test needs the clamp");
+        let split = visible_middle_x(&o, 1.5, &config);
+        let segs = segments(&render(&o, &ViewState::new(700, 700), &config));
+        let first_dimmed = segs.iter().filter(|s| s.2).map(|s| s.0).fold(f64::INFINITY, f64::min);
+        let last_bright = segs.iter().filter(|s| !s.2).map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
+        assert!((first_dimmed - split).abs() < 1e-6, "dimmed from {}, middle {}", first_dimmed, split);
+        assert!((last_bright - split).abs() < 1e-6, "bright to {}, middle {}", last_bright, split);
+    }
+
+    #[test]
+    fn a_dash_centred_on_the_middle_stays_bright_wherever_the_bond_is_drawn() {
+        // equal atoms and an odd number of dashes: the centre dash is centred on
+        // the middle; rounding (here: where the bond sits on the canvas) must not
+        // decide which half it follows
+        let atoms = vec![Atom::new("C", -0.75, 0.0, 0.0), Atom::new("C", 0.75, 0.0, 0.0)];
+        let mut mol = Molecule::from_atoms("nci", atoms);
+        mol.bond_matrix[0][1] = 0.5;
+        mol.bond_matrix[1][0] = 0.5;
+        let config = RenderConfig::default();
+        for dim in [[true, false], [false, true]] {
+            let mut o = OrtepMolecule::from_molecule(&mol);
+            assert_eq!(o.bonds.len(), 1);
+            o.atoms[0].dimmed = dim[0];
+            o.atoms[1].dimmed = dim[1];
+            for offset in 100..=600 {
+                let mut view = ViewState::new(700, 700);
+                view.scale = 97.13;
+                view.offset_x = offset as f64;
+                let segs = segments(&render(&o, &view, &config));
+                let at = offset as f64;
+                let centre = segs.iter().find(|s| s.0 < at && at < s.1).expect("a dash on the middle");
+                assert!(!centre.2, "{:?}, offset {}: the centre dash is bright", dim, offset);
+            }
+        }
+    }
+
+    /// Of the bond pieces that reach screen x `at`, is the one drawn last dimmed?
+    fn last_drawn_at(objects: &[ZObject], at: f64) -> bool {
+        segments(objects).into_iter().rfind(|s| s.0 <= at + 1e-6 && s.1 >= at - 1e-6).expect("a piece reaches the point").2
+    }
+
+    #[test]
+    fn where_the_halves_meet_in_the_screen_plane_the_bright_half_is_on_top() {
+        let config = RenderConfig::default();
+        for dim in [[true, false], [false, true]] {
+            let o = pair("C", "C", 1.5, 1.0, dim);
+            let split = visible_middle_x(&o, 1.5, &config);
+            assert!(!last_drawn_at(&render(&o, &ViewState::new(700, 700), &config), split), "{:?}", dim);
+        }
+    }
+
+    #[test]
+    fn where_the_halves_meet_on_a_tilted_bond_the_nearer_half_is_on_top() {
+        let config = RenderConfig::default();
+        for dim in [[true, false], [false, true]] {
+            let objects = render(&tilted_pair("C", "C", 1.5, dim), &ViewState::new(700, 700), &config);
+            // the nearer atom is drawn later
+            let near = objects.iter().rev().find_map(|o| match o {
+                ZObject::Atom { atom_index, .. } => Some(*atom_index),
+                _ => None,
+            }).unwrap();
+            // equal atoms: the colour changes at the projected centre, x = 350
+            assert_eq!(last_drawn_at(&objects, 350.0), dim[near], "{:?}", dim);
+        }
     }
 }
