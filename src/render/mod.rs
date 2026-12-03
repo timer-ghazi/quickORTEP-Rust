@@ -8,6 +8,7 @@ pub mod zobjects;
 pub mod molecule_renderer;
 pub mod bond_renderer;
 pub mod fog;
+pub mod dim;
 pub mod effects;
 pub mod svg;
 pub mod surface;

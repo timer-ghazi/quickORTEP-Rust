@@ -18,7 +18,7 @@ use crate::ui::selection::SelectionState;
 
 use super::error::HeadlessError;
 use super::orient::V3;
-use super::syntax::{AtomList, BondKindSpec, BondSpec, FrameSpec, LabelSel};
+use super::syntax::{AtomList, BondKindSpec, BondSpec, FrameSpec, InputAtomList, LabelSel};
 
 /// `--hydrogens`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,17 @@ pub struct DrawOptions {
     pub labels: Option<LabelSel>,
     pub select_atoms: AtomList,
     pub select_bonds: Vec<(usize, usize)>,
+    /// `--dim`: atoms drawn faded (see `render::dim`).
+    pub dim: Vec<InputAtomList>,
+    /// `--focus`: every atom not listed is dimmed.
+    pub focus: Vec<InputAtomList>,
+}
+
+impl DrawOptions {
+    /// Does the call ask for dimming (`--dim` or `--focus`, for any input)?
+    pub fn dimming(&self) -> bool {
+        !self.dim.is_empty() || !self.focus.is_empty()
+    }
 }
 
 impl Default for DrawOptions {
@@ -56,6 +67,8 @@ impl Default for DrawOptions {
             labels: None,
             select_atoms: AtomList::default(),
             select_bonds: Vec::new(),
+            dim: Vec::new(),
+            focus: Vec::new(),
         }
     }
 }
@@ -87,6 +100,11 @@ pub struct Structure {
 impl Structure {
     pub fn atoms_drawn(&self) -> usize {
         self.molecule.atoms.iter().filter(|a| a.visible).count()
+    }
+
+    /// Drawn atoms that are dimmed.
+    pub fn atoms_dimmed(&self) -> usize {
+        self.molecule.atoms.iter().filter(|a| a.visible && a.dimmed).count()
     }
 
     /// Short description for messages: `file@frame` (1-based).
@@ -277,6 +295,15 @@ pub fn build_structure(
         check_list(n, list, "--labels", path)?;
     }
     check_list(n, &opts.select_atoms, "--select-atoms", path)?;
+    // only the --dim / --focus lists meant for this input
+    let dim_lists: Vec<&InputAtomList> = opts.dim.iter().filter(|l| l.applies_to(position)).collect();
+    let focus_lists: Vec<&InputAtomList> = opts.focus.iter().filter(|l| l.applies_to(position)).collect();
+    for l in &dim_lists {
+        check_list(n, &l.atoms, "--dim", path)?;
+    }
+    for l in &focus_lists {
+        check_list(n, &l.atoms, "--focus", path)?;
+    }
     // only now, with every number known to be in range, expand the lists
     let hide = opts.hide.atoms(n);
     let select_atoms = opts.select_atoms.atoms(n);
@@ -367,6 +394,42 @@ pub fn build_structure(
                 b.j,
                 hidden.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(" and ")
             ));
+        }
+    }
+
+    // ── dimming: --dim lists dimmed atoms, --focus the atoms that are not ──
+    if !dim_lists.is_empty() || !focus_lists.is_empty() {
+        let mut dimmed = vec![false; n];
+        for l in &dim_lists {
+            for a in l.atoms.atoms(n) {
+                dimmed[a - 1] = true;
+            }
+        }
+        if !focus_lists.is_empty() {
+            let mut kept = vec![false; n];
+            for l in &focus_lists {
+                for a in l.atoms.atoms(n) {
+                    kept[a - 1] = true;
+                }
+            }
+            for (d, k) in dimmed.iter_mut().zip(&kept) {
+                *d |= !*k;
+            }
+        }
+        for (atom, d) in molecule.atoms.iter_mut().zip(dimmed) {
+            atom.dimmed = d;
+        }
+        let flags = match (dim_lists.is_empty(), focus_lists.is_empty()) {
+            (false, true) => "--dim",
+            (true, false) => "--focus",
+            _ => "--dim and --focus",
+        };
+        let drawn = molecule.atoms.iter().filter(|a| a.visible).count();
+        let drawn_dimmed = molecule.atoms.iter().filter(|a| a.visible && a.dimmed).count();
+        if drawn_dimmed == 0 {
+            warnings.push(format!("{}: {}: no drawn atom is dimmed", path, flags));
+        } else if drawn_dimmed == drawn {
+            warnings.push(format!("{}: {}: every drawn atom is dimmed, so nothing stands out", path, flags));
         }
     }
 

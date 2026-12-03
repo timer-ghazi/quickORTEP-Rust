@@ -97,6 +97,39 @@ impl AppState {
                 self.messages.info(&format!("Fog density: {:.1}", self.fog.density));
                 self.needs_redraw = true;
             }
+            Command::FocusSelection => {
+                let keep = self.selected_atom_set();
+                if !keep.is_empty() {
+                    // a new selection moves the focus; it is used up, so z again undims
+                    let n = self.snapshot.atoms.len();
+                    self.dimmed_atoms = (0..n).filter(|i| !keep.contains(i)).collect();
+                    self.selection.clear();
+                    self.apply_dimming();
+                    self.messages.info(&format!(
+                        "Focus on the selection: {} atoms dimmed (z again: undim)",
+                        self.dimmed_drawn_count()
+                    ));
+                } else if !self.dimmed_atoms.is_empty() {
+                    self.dimmed_atoms.clear();
+                    self.apply_dimming();
+                    self.messages.info("Dimming off");
+                } else {
+                    self.messages.info("Select the atoms to keep bright (click, Shift+click), then press z");
+                }
+                self.needs_redraw = true;
+            }
+            Command::DimSelection => {
+                let picked = self.selected_atom_set();
+                if picked.is_empty() {
+                    self.messages.info("Select the atoms to dim (click, Shift+click), then press Z");
+                } else {
+                    self.dimmed_atoms.extend(picked);
+                    self.selection.clear();
+                    self.apply_dimming();
+                    self.messages.info(&format!("Dimmed: {} atoms (z: undim all)", self.dimmed_drawn_count()));
+                }
+                self.needs_redraw = true;
+            }
             Command::Cycle3DEffects => {
                 self.effects_3d = self.effects_3d.next();
                 let msg = match self.effects_3d {

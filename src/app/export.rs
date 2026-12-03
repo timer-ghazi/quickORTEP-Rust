@@ -1,11 +1,12 @@
 use super::*;
 
 impl AppState {
-    pub(super) fn export_svg(&mut self) {
-        let filename = format!("quickORTEP_export_frame_{:03}.svg", self.doc.current_frame + 1);
-
+    /// The `s` export: the current frame and view in the print theme, with
+    /// the dimmed atoms (at the configured strength), as an SVG document.
+    pub fn export_svg_document(&self) -> String {
         let mut svg = SvgCanvas::new(self.config.window_width, self.config.window_height);
-        let print_config = RenderConfig::print();
+        let mut print_config = RenderConfig::print();
+        print_config.dim_strength = self.config.dim_strength;
 
         svg.clear(print_config.background);
 
@@ -16,8 +17,13 @@ impl AppState {
             None,
             Effects3DMode::Off,
         );
+        svg.to_svg_string()
+    }
 
-        match svg.write_to_file(&filename) {
+    pub(super) fn export_svg(&mut self) {
+        let filename = format!("quickORTEP_export_frame_{:03}.svg", self.doc.current_frame + 1);
+
+        match std::fs::write(&filename, self.export_svg_document()) {
             Ok(()) => self.messages.info(&format!("SVG exported: {}", filename)),
             Err(e) => self.messages.error(&format!("SVG export failed: {}", e)),
         }

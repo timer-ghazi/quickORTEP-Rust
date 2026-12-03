@@ -879,6 +879,7 @@ mod tests {
             atom_index: index,
             covalent_radius_screen: 10.0,
             label: None,
+            dimmed: false,
         }
     }
 

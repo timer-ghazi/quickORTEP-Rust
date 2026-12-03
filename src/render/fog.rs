@@ -64,7 +64,7 @@ mod tests {
         ZObject::Atom {
             cx: 100.0, cy: 100.0, radius: 10.0, z,
             color, border_color: color,
-            atom_index: 0, covalent_radius_screen: 10.0, label: None,
+            atom_index: 0, covalent_radius_screen: 10.0, label: None, dimmed: false,
         }
     }
 
@@ -127,12 +127,12 @@ mod tests {
         let near = ZObject::Atom {
             cx: 0.0, cy: 0.0, radius: 10.0, z: 5.0,
             color: Color::new(200, 200, 200), border_color: Color::BLACK,
-            atom_index: 0, covalent_radius_screen: 10.0, label: None,
+            atom_index: 0, covalent_radius_screen: 10.0, label: None, dimmed: false,
         };
         let far = ZObject::Atom {
             cx: 0.0, cy: 0.0, radius: 10.0, z: -5.0,
             color: Color::new(200, 200, 200), border_color: Color::BLACK,
-            atom_index: 1, covalent_radius_screen: 10.0, label: None,
+            atom_index: 1, covalent_radius_screen: 10.0, label: None, dimmed: false,
         };
         let mut objects = vec![far, near];
         apply_fog(&mut objects, Color::WHITE, 1.0);

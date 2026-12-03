@@ -7,13 +7,17 @@ pub enum ZObject {
         color: Color, border_color: Color,
         atom_index: usize, covalent_radius_screen: f64,
         label: Option<String>,
+        /// Drawn faded towards the background (see `render::dim`).
+        dimmed: bool,
     },
     Segment {
         x1: f64, y1: f64, x2: f64, y2: f64, z: f64,
         thickness: f64, color: Color, bond_id: (usize, usize),
+        dimmed: bool,
     },
     ArrowHead {
         points: [(f64, f64); 3], z: f64, color: Color, filled: bool,
+        dimmed: bool,
     },
 }
 
@@ -31,6 +35,19 @@ impl ZObject {
             ZObject::Atom { color, .. } => *color,
             ZObject::Segment { color, .. } => *color,
             ZObject::ArrowHead { color, .. } => *color,
+        }
+    }
+
+    /// Is the object drawn faded towards the background?
+    pub fn dimmed(&self) -> bool {
+        match self {
+            ZObject::Atom { dimmed, .. } | ZObject::Segment { dimmed, .. } | ZObject::ArrowHead { dimmed, .. } => *dimmed,
+        }
+    }
+
+    pub fn set_dimmed(&mut self, value: bool) {
+        match self {
+            ZObject::Atom { dimmed, .. } | ZObject::Segment { dimmed, .. } | ZObject::ArrowHead { dimmed, .. } => *dimmed = value,
         }
     }
 
@@ -85,7 +102,7 @@ mod tests {
         let atom = ZObject::Atom {
             cx: 0.0, cy: 0.0, radius: 10.0, z: 5.0,
             color: Color::RED, border_color: Color::WHITE,
-            atom_index: 0, covalent_radius_screen: 10.0, label: None,
+            atom_index: 0, covalent_radius_screen: 10.0, label: None, dimmed: false,
         };
         assert_eq!(atom.z(), 5.0);
     }
@@ -96,17 +113,17 @@ mod tests {
             ZObject::Atom {
                 cx: 0.0, cy: 0.0, radius: 10.0, z: 5.0,
                 color: Color::RED, border_color: Color::WHITE,
-                atom_index: 0, covalent_radius_screen: 10.0, label: None,
+                atom_index: 0, covalent_radius_screen: 10.0, label: None, dimmed: false,
             },
             ZObject::Atom {
                 cx: 0.0, cy: 0.0, radius: 10.0, z: -3.0,
                 color: Color::BLUE, border_color: Color::WHITE,
-                atom_index: 1, covalent_radius_screen: 10.0, label: None,
+                atom_index: 1, covalent_radius_screen: 10.0, label: None, dimmed: false,
             },
             ZObject::Atom {
                 cx: 0.0, cy: 0.0, radius: 10.0, z: 1.0,
                 color: Color::GREEN, border_color: Color::WHITE,
-                atom_index: 2, covalent_radius_screen: 10.0, label: None,
+                atom_index: 2, covalent_radius_screen: 10.0, label: None, dimmed: false,
             },
         ];
         z_sort(&mut objects);
@@ -119,19 +136,19 @@ mod tests {
         ZObject::Atom {
             cx: 0.0, cy: 0.0, radius: 10.0, z,
             color: Color::RED, border_color: Color::WHITE,
-            atom_index, covalent_radius_screen: 10.0, label: None,
+            atom_index, covalent_radius_screen: 10.0, label: None, dimmed: false,
         }
     }
 
     fn segment(z: f64, id: usize) -> ZObject {
         ZObject::Segment {
             x1: 0.0, y1: 0.0, x2: 1.0, y2: 1.0, z,
-            thickness: 1.0, color: Color::BLACK, bond_id: (id, id),
+            thickness: 1.0, color: Color::BLACK, bond_id: (id, id), dimmed: false,
         }
     }
 
     fn arrow(z: f64) -> ZObject {
-        ZObject::ArrowHead { points: [(0.0, 0.0); 3], z, color: Color::RED, filled: true }
+        ZObject::ArrowHead { points: [(0.0, 0.0); 3], z, color: Color::RED, filled: true, dimmed: false }
     }
 
     fn tag(o: &ZObject) -> String {

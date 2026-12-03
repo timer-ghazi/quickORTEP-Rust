@@ -54,6 +54,7 @@ pub fn render(
             atom_index: i,
             covalent_radius_screen: atom.covalent_radius * view.scale,
             label: None,
+            dimmed: atom.dimmed,
         });
     }
 
@@ -96,25 +97,52 @@ pub fn render(
         let dz_abs = (p2.z - p1.z).abs();
         let z_taper_scale = if dist_3d > 0.001 { (dz_abs / dist_3d).min(1.0) } else { 0.0 };
 
-        let segments = super::bond_renderer::segment_bond(
-            [sx1, sy1, nearness(p1.z)],
-            [sx2, sy2, nearness(p2.z)],
-            clip_start,
-            clip_end,
-            base_thickness * view.scale,
-            match bond.kind {
-                super::ortep::BondKind::Nci => config.nci_segment_length * view.scale,
-                _ => config.segment_length * view.scale,
-            },
-            config.min_taper,
-            config.taper_range,
-            z_taper_scale,
-            bond_color,
-            (bond.atom1, bond.atom2),
-            bond.kind == super::ortep::BondKind::Nci,
-        );
+        let dashed = bond.kind == super::ortep::BondKind::Nci;
+        let cut = |from: f64, to: f64| {
+            super::bond_renderer::segment_bond(
+                [sx1, sy1, nearness(p1.z)],
+                [sx2, sy2, nearness(p2.z)],
+                from,
+                to,
+                base_thickness * view.scale,
+                if dashed { config.nci_segment_length * view.scale } else { config.segment_length * view.scale },
+                config.min_taper,
+                config.taper_range,
+                z_taper_scale,
+                bond_color,
+                (bond.atom1, bond.atom2),
+                dashed,
+            )
+        };
 
-        objects.extend(segments);
+        // Dimming (see `render::dim`): each half of the bond follows its own
+        // atom; the halves meet in the middle of the visible part.
+        let (dim1, dim2) = (a1.dimmed, a2.dimmed);
+        let middle = (clip_start + clip_end) / 2.0;
+        if dim1 != dim2 && !dashed {
+            // two runs of segments, so the change of colour is exactly in the middle
+            for (from, to, dimmed) in [(clip_start, middle, dim1), (middle, clip_end, dim2)] {
+                let mut half = cut(from, to);
+                half.iter_mut().for_each(|s| s.set_dimmed(dimmed));
+                objects.extend(half);
+            }
+        } else {
+            let mut segments = cut(clip_start, clip_end);
+            if dim1 || dim2 {
+                // a dash (or any segment) follows the half its middle lies in
+                let (ux, uy) = (sx2 - sx1, sy2 - sy1);
+                let len2 = (ux * ux + uy * uy).max(f64::MIN_POSITIVE);
+                for s in segments.iter_mut() {
+                    if let ZObject::Segment { x1, y1, x2, y2, .. } = s {
+                        let (mx, my) = ((*x1 + *x2) / 2.0, (*y1 + *y2) / 2.0);
+                        let t = ((mx - sx1) * ux + (my - sy1) * uy) / len2;
+                        let dimmed = if t < middle { dim1 } else { dim2 };
+                        s.set_dimmed(dimmed);
+                    }
+                }
+            }
+            objects.extend(segments);
+        }
     }
 
     // Render displacement vectors as arrows
@@ -145,6 +173,7 @@ pub fn render(
                     x1: sx1, y1: sy1, x2: sx2, y2: sy2,
                     z: z_mid, thickness: shaft_thickness,
                     color: vector_color, bond_id: (usize::MAX, usize::MAX),
+                    dimmed: atom.dimmed,
                 });
 
                 // 3D perpendicular via cross product for correct arrowheads
@@ -181,6 +210,7 @@ pub fn render(
                     objects.push(ZObject::ArrowHead {
                         points: [(sx2, sy2), c1_s, c2_s],
                         z: nearness(end.z), color: vector_color, filled: true,
+                        dimmed: atom.dimmed,
                     });
                 }
             }
@@ -200,60 +230,80 @@ pub fn draw_all(
     effects: super::effects::Effects3DMode,
 ) {
     for obj in objects {
-        match obj {
-            ZObject::Atom {
-                cx, cy, radius, color, border_color, atom_index, ..
-            } => {
-                // Shadow (behind atom)
-                if effects.has_shadows() {
-                    super::effects::draw_shadow(canvas, *cx, *cy, *radius, scale, config);
-                }
+        if obj.dimmed() {
+            let mut faded = super::dim::Faded::new(&mut *canvas, config.background, config.dim_strength);
+            draw_object(obj, &mut faded, config, scale, effects);
+        } else {
+            draw_object(obj, canvas, config, scale, effects);
+        }
 
-                canvas.draw_filled_circle(*cx, *cy, *radius, *color);
-
-                let border_px = (config.atom_border_thickness * scale).max(1.0);
-                canvas.draw_circle_border(*cx, *cy, *radius, *border_color, border_px);
-
-                let arc_thickness = (config.meridian_thickness * scale).max(1.0);
-                let flatten = config.meridian_flatten;
-                let r = *radius;
-                // A meridian thicker than the outline would poke out past it
-                // where the arc meets the rim; pull its long axis in so the
-                // outer edges are flush.
-                let r_long = (r - ((arc_thickness - border_px) / 2.0).max(0.0)).max(0.0);
-
-                canvas.draw_arc(*cx, *cy, r_long, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
-                canvas.draw_arc(*cx, *cy, r * flatten, r_long, 270.0, 450.0, arc_thickness, *border_color);
-
-                // Highlight (on top of atom)
-                if effects.has_highlights() {
-                    super::effects::draw_highlight(canvas, *cx, *cy, *radius, *color, config);
-                }
-
-                // Selection overlay
-                if let Some((sel, highlight)) = selection {
+        // Selection overlay, never faded
+        if let Some((sel, highlight)) = selection {
+            match obj {
+                ZObject::Atom { cx, cy, radius, atom_index, .. } => {
                     if sel.is_atom_selected(*atom_index) {
                         canvas.draw_circle_border(*cx, *cy, *radius + 3.0, highlight, 2.0);
                     }
                 }
-            }
-            ZObject::Segment {
-                x1, y1, x2, y2, thickness, color, bond_id, ..
-            } => {
-                canvas.draw_line(*x1, *y1, *x2, *y2, *thickness, *color);
-
-                if let Some((sel, highlight)) = selection {
+                ZObject::Segment { x1, y1, x2, y2, bond_id, .. } => {
                     if sel.is_bond_selected(bond_id.0, bond_id.1) {
                         canvas.draw_line(*x1, *y1, *x2, *y2, 5.0, highlight);
                     }
                 }
+                ZObject::ArrowHead { .. } => {}
             }
-            ZObject::ArrowHead {
-                points, color, filled, ..
-            } => {
-                if *filled {
-                    canvas.draw_filled_triangle(*points, *color);
-                }
+        }
+    }
+}
+
+/// Paint one object (without its selection overlay).
+fn draw_object(
+    obj: &ZObject,
+    canvas: &mut dyn Canvas,
+    config: &RenderConfig,
+    scale: f64,
+    effects: super::effects::Effects3DMode,
+) {
+    match obj {
+        ZObject::Atom {
+            cx, cy, radius, color, border_color, ..
+        } => {
+            // Shadow (behind atom)
+            if effects.has_shadows() {
+                super::effects::draw_shadow(canvas, *cx, *cy, *radius, scale, config);
+            }
+
+            canvas.draw_filled_circle(*cx, *cy, *radius, *color);
+
+            let border_px = (config.atom_border_thickness * scale).max(1.0);
+            canvas.draw_circle_border(*cx, *cy, *radius, *border_color, border_px);
+
+            let arc_thickness = (config.meridian_thickness * scale).max(1.0);
+            let flatten = config.meridian_flatten;
+            let r = *radius;
+            // A meridian thicker than the outline would poke out past it
+            // where the arc meets the rim; pull its long axis in so the
+            // outer edges are flush.
+            let r_long = (r - ((arc_thickness - border_px) / 2.0).max(0.0)).max(0.0);
+
+            canvas.draw_arc(*cx, *cy, r_long, r * flatten, 180.0, 360.0, arc_thickness, *border_color);
+            canvas.draw_arc(*cx, *cy, r * flatten, r_long, 270.0, 450.0, arc_thickness, *border_color);
+
+            // Highlight (on top of atom)
+            if effects.has_highlights() {
+                super::effects::draw_highlight(canvas, *cx, *cy, *radius, *color, config);
+            }
+        }
+        ZObject::Segment {
+            x1, y1, x2, y2, thickness, color, ..
+        } => {
+            canvas.draw_line(*x1, *y1, *x2, *y2, *thickness, *color);
+        }
+        ZObject::ArrowHead {
+            points, color, filled, ..
+        } => {
+            if *filled {
+                canvas.draw_filled_triangle(*points, *color);
             }
         }
     }
@@ -282,7 +332,14 @@ pub fn draw_labels(objects: &[ZObject], canvas: &mut dyn Canvas, config: &Render
     let fs = config.label_font_size;
     let pad = config.label_padding;
     for obj in objects {
-        if let ZObject::Atom { cx, cy, label: Some(text), .. } = obj {
+        if let ZObject::Atom { cx, cy, label: Some(text), dimmed, .. } = obj {
+            let mut faded;
+            let canvas: &mut dyn Canvas = if *dimmed {
+                faded = super::dim::Faded::new(&mut *canvas, config.background, config.dim_strength);
+                &mut faded
+            } else {
+                &mut *canvas
+            };
             let (tw, th) = canvas.get_text_dimensions(text, fs);
             let lx = cx + off_x;
             let ly = cy + off_y;
@@ -471,6 +528,205 @@ mod tests {
             _ => None,
         }).unwrap();
         assert!(near(1) < near(0), "the atom at file +z must be farther than the origin atom");
+    }
+
+    // ── dimming ──
+
+    use crate::render::color::Color;
+    use crate::render::effects::{highlight_color, Effects3DMode};
+    use crate::render::svg::SvgCanvas;
+    use crate::ui::selection::SelectionState;
+
+    fn hex(c: Color) -> String {
+        format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+    }
+
+    /// Two atoms on the x axis, `d` Angstrom apart, bonded with `kind`
+    /// (bond-matrix value); `dim` says which of them are dimmed.
+    fn pair(a: &str, b: &str, d: f64, matrix_value: f64, dim: [bool; 2]) -> OrtepMolecule {
+        let atoms = vec![Atom::new(a, 0.0, 0.0, 0.0), Atom::new(b, d, 0.0, 0.0)];
+        let mut mol = Molecule::from_atoms("pair", atoms);
+        mol.bond_matrix[0][1] = matrix_value;
+        mol.bond_matrix[1][0] = matrix_value;
+        let mut o = OrtepMolecule::from_molecule(&mol);
+        assert_eq!(o.bonds.len(), 1);
+        o.atoms[0].dimmed = dim[0];
+        o.atoms[1].dimmed = dim[1];
+        o
+    }
+
+    fn segments(objects: &[ZObject]) -> Vec<(f64, f64, bool)> {
+        objects.iter().filter_map(|o| match o {
+            ZObject::Segment { x1, x2, dimmed, .. } => Some((x1.min(*x2), x1.max(*x2), *dimmed)),
+            _ => None,
+        }).collect()
+    }
+
+    /// Screen x of the middle of the visible part of the bond of `pair`.
+    fn visible_middle_x(o: &OrtepMolecule, d: f64, config: &RenderConfig) -> f64 {
+        let clip_start = o.atoms[0].covalent_radius * config.atom_scale / d;
+        let clip_end = 1.0 - o.atoms[1].covalent_radius * config.atom_scale / d;
+        350.0 + 100.0 * d * (clip_start + clip_end) / 2.0
+    }
+
+    #[test]
+    fn nothing_is_dimmed_unless_an_atom_is() {
+        let objects = render(&pair("C", "C", 1.5, 1.0, [false, false]), &ViewState::new(700, 700), &RenderConfig::default());
+        assert!(!objects.is_empty());
+        assert!(objects.iter().all(|o| !o.dimmed()));
+    }
+
+    #[test]
+    fn a_dimmed_atom_is_flagged_and_keeps_its_own_colour() {
+        // the colour is faded when the atom is drawn, not in the object
+        let objects = render(&pair("C", "O", 1.4, 1.0, [true, false]), &ViewState::new(700, 700), &RenderConfig::default());
+        let atoms: Vec<(usize, bool, Color)> = objects.iter().filter_map(|o| match o {
+            ZObject::Atom { atom_index, dimmed, color, .. } => Some((*atom_index, *dimmed, *color)),
+            _ => None,
+        }).collect();
+        assert_eq!(atoms.len(), 2);
+        for (i, dimmed, color) in atoms {
+            assert_eq!(dimmed, i == 0, "atom {}", i);
+            assert_eq!(color, if i == 0 { Color::new(200, 200, 200) } else { Color::new(240, 0, 0) });
+        }
+    }
+
+    #[test]
+    fn each_half_of_a_bond_follows_its_own_atom() {
+        let config = RenderConfig::default();
+        for dim in [[false, true], [true, false]] {
+            let o = pair("C", "C", 1.5, 1.0, dim);
+            let split = visible_middle_x(&o, 1.5, &config);
+            let segs = segments(&render(&o, &ViewState::new(700, 700), &config));
+            assert!(segs.iter().any(|s| s.2) && segs.iter().any(|s| !s.2), "both halves drawn: {:?}", segs);
+            for (lo, hi, dimmed) in segs {
+                // atom 0 is on the left
+                let on_left = hi <= split + 1e-9;
+                let on_right = lo >= split - 1e-9;
+                assert!(on_left || on_right, "segment {}-{} crosses the middle {}", lo, hi, split);
+                assert_eq!(dimmed, if on_left { dim[0] } else { dim[1] }, "segment {}-{}", lo, hi);
+            }
+        }
+    }
+
+    #[test]
+    fn the_halves_meet_in_the_middle_of_the_visible_bond_not_between_the_centres() {
+        // S is much bigger than H, so the visible middle is well right of the centres' midpoint
+        let config = RenderConfig::default();
+        let o = pair("S", "H", 1.34, 1.0, [false, true]);
+        let split = visible_middle_x(&o, 1.34, &config);
+        assert!(split - (350.0 + 67.0) > 10.0, "the test needs the two middles apart");
+        let segs = segments(&render(&o, &ViewState::new(700, 700), &config));
+        let first_dimmed = segs.iter().filter(|s| s.2).map(|s| s.0).fold(f64::INFINITY, f64::min);
+        let last_bright = segs.iter().filter(|s| !s.2).map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
+        assert!((first_dimmed - split).abs() < 1e-6, "dimmed half starts at {} not {}", first_dimmed, split);
+        assert!((last_bright - split).abs() < 1e-6, "bright half ends at {} not {}", last_bright, split);
+    }
+
+    #[test]
+    fn a_bond_between_two_dimmed_atoms_is_dimmed_whole_and_cut_as_usual() {
+        let config = RenderConfig::default();
+        let plain = segments(&render(&pair("C", "C", 1.5, 1.0, [false, false]), &ViewState::new(700, 700), &config));
+        let dimmed = segments(&render(&pair("C", "C", 1.5, 1.0, [true, true]), &ViewState::new(700, 700), &config));
+        assert_eq!(plain.len(), dimmed.len());
+        for (p, d) in plain.iter().zip(&dimmed) {
+            assert_eq!((p.0, p.1), (d.0, d.1));
+            assert!(d.2);
+        }
+    }
+
+    #[test]
+    fn a_dashed_bond_keeps_its_dashes_and_each_dash_follows_its_middle() {
+        // 0.5 = non-covalent contact (dashed); long enough for several dashes
+        let config = RenderConfig::default();
+        let plain = segments(&render(&pair("O", "H", 2.6, 0.5, [false, false]), &ViewState::new(700, 700), &config));
+        let o = pair("O", "H", 2.6, 0.5, [false, true]);
+        let split = visible_middle_x(&o, 2.6, &config);
+        let half = segments(&render(&o, &ViewState::new(700, 700), &config));
+        assert!(plain.len() >= 3, "{:?}", plain);
+        assert_eq!(plain.len(), half.len(), "the dash pattern is unchanged");
+        for (p, h) in plain.iter().zip(&half) {
+            assert_eq!((p.0, p.1), (h.0, h.1));
+            assert_eq!(h.2, (h.0 + h.1) / 2.0 > split, "dash {}-{}", h.0, h.1);
+        }
+    }
+
+    #[test]
+    fn the_arrow_of_a_dimmed_atom_is_dimmed() {
+        let mol = Molecule::from_atoms("one", vec![Atom::new("C", 0.0, 0.0, 0.0)]);
+        let mut o = OrtepMolecule::from_molecule(&mol);
+        o.vectors = vec![(1.0, 0.0, 0.0)];
+        o.atoms[0].dimmed = true;
+        let objects = render(&o, &ViewState::new(700, 700), &RenderConfig::default());
+        assert_eq!(objects.len(), 3, "atom, shaft, head");
+        assert!(objects.iter().all(|o| o.dimmed()));
+    }
+
+    fn drawn(objects: &[ZObject], config: &RenderConfig, effects: Effects3DMode, sel: Option<&SelectionState>) -> String {
+        let mut svg = SvgCanvas::new(700, 700);
+        draw_all(objects, &mut svg, config, 100.0, sel.map(|s| (s, config.selection_color)), effects);
+        draw_labels(objects, &mut svg, config, 100.0);
+        svg.to_svg_string()
+    }
+
+    fn print_half_dimmed() -> RenderConfig {
+        let mut config = RenderConfig::print();
+        config.dim_strength = 0.5;
+        config
+    }
+
+    #[test]
+    fn a_dimmed_atom_and_its_half_bond_are_drawn_faded_towards_the_background() {
+        let config = print_half_dimmed();
+        let objects = render(&pair("C", "C", 1.5, 1.0, [true, false]), &ViewState::new(700, 700), &config);
+        let svg = drawn(&objects, &config, Effects3DMode::Off, None);
+        // carbon (200,200,200) and black outline, bond and meridians, half way to white
+        assert!(svg.contains("fill=\"#e3e3e3\"/>"), "faded fill\n{}", svg);
+        assert!(svg.contains("fill=\"#c8c8c8\"/>"), "the other atom keeps its fill");
+        let faded_strokes = svg.matches("stroke=\"#7f7f7f\"").count();
+        let black_strokes = svg.matches("stroke=\"#000000\"").count();
+        // outline + 2 meridians + half the bond, on each side
+        assert!(faded_strokes >= 4 && black_strokes >= 4, "{} faded, {} black", faded_strokes, black_strokes);
+    }
+
+    #[test]
+    fn the_selection_ring_of_a_dimmed_atom_is_not_faded() {
+        let config = print_half_dimmed();
+        let objects = render(&pair("C", "C", 1.5, 1.0, [true, true]), &ViewState::new(700, 700), &config);
+        let mut sel = SelectionState::new();
+        sel.selected_atoms.push(0);
+        let svg = drawn(&objects, &config, Effects3DMode::Off, Some(&sel));
+        let ring = format!("stroke=\"{}\" stroke-width=\"2.00\"", hex(config.selection_color));
+        assert!(svg.contains(&ring), "{}", svg);
+    }
+
+    #[test]
+    fn shadow_and_highlight_of_a_dimmed_atom_fade_with_it() {
+        let config = print_half_dimmed();
+        let mut o = pair("C", "C", 3.0, 1.0, [true, true]);
+        o.bonds.clear();
+        let objects = render(&o, &ViewState::new(700, 700), &config);
+        let svg = drawn(&objects, &config, Effects3DMode::Both, None);
+        let d = config.shadow_darkness;
+        let shadow = Color::new(d, d, d);
+        let highlight = highlight_color(Color::new(200, 200, 200));
+        assert!(svg.contains(&format!("fill=\"{}\"", hex(shadow.lerp(Color::WHITE, 0.5)))), "faded shadow\n{}", svg);
+        assert!(svg.contains(&format!("fill=\"{}\"", hex(highlight.lerp(Color::WHITE, 0.5)))), "faded highlight\n{}", svg);
+        assert!(!svg.contains(&format!("fill=\"{}\"", hex(shadow))), "no full-strength shadow");
+    }
+
+    #[test]
+    fn the_label_of_a_dimmed_atom_is_faded() {
+        let config = print_half_dimmed();
+        let o = pair("C", "C", 3.0, 1.0, [true, false]);
+        let mut objects = render(&o, &ViewState::new(700, 700), &config);
+        label_atoms(&mut objects, &o, |_| true);
+        let svg = drawn(&objects, &config, Effects3DMode::Off, None);
+        let text = |c: Color| format!("fill=\"{}\" font-family", hex(c));
+        assert!(svg.contains(&text(config.hud_color.lerp(Color::WHITE, 0.5))), "faded text\n{}", svg);
+        assert!(svg.contains(&text(config.hud_color)), "the other label keeps its colour");
+        let label_box = |c: Color| format!("fill=\"{}\"/>", hex(c));
+        assert!(svg.contains(&label_box(config.label_bg_color.lerp(Color::WHITE, 0.5))), "faded box");
     }
 
     #[test]

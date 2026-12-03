@@ -88,6 +88,7 @@ pub fn check_numbers(cf: &ConfigFile) -> Result<(), String> {
     add!(cf.axes, "axes", [length, thickness_multiplier]);
     add!(cf.grid, "grid", [major_spacing, major_thickness, minor_thickness]);
     add!(cf.fog, "fog", [density, adjustment_step]);
+    add!(cf.dim, "dim", [strength]);
     add!(
         cf.interaction,
         "interaction",
@@ -111,6 +112,9 @@ pub fn check_numbers(cf: &ConfigFile) -> Result<(), String> {
         let Some(v) = value else { continue };
         if !v.is_finite() {
             return Err(format!("[{}] {} = {} must be a finite number", section, key, v));
+        }
+        if (section, key) == ("dim", "strength") && !(0.0..=1.0).contains(&v) {
+            return Err(format!("[dim] strength = {} must be from 0 to 1 (0 = not dimmed, 1 = the background colour)", v));
         }
         if (section, key) == ("bonds.covalent", "segment_length") && v < MIN_SEGMENT_LENGTH {
             return Err(format!(

@@ -116,12 +116,12 @@ mod tests {
     fn make_atom(cx: f64, cy: f64, radius: f64, z: f64, index: usize) -> ZObject {
         ZObject::Atom {
             cx, cy, radius, z, color: Color::WHITE, border_color: Color::WHITE,
-            atom_index: index, covalent_radius_screen: radius, label: None,
+            atom_index: index, covalent_radius_screen: radius, label: None, dimmed: false,
         }
     }
 
     fn make_segment(x1: f64, y1: f64, x2: f64, y2: f64, z: f64, bond_id: (usize, usize)) -> ZObject {
-        ZObject::Segment { x1, y1, x2, y2, z, thickness: 4.0, color: Color::WHITE, bond_id }
+        ZObject::Segment { x1, y1, x2, y2, z, thickness: 4.0, color: Color::WHITE, bond_id, dimmed: false }
     }
 
     #[test]

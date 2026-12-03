@@ -96,6 +96,9 @@ pub struct RenderEntry {
     pub energy_hartree: Option<f64>,
     pub atoms: usize,
     pub atoms_drawn: usize,
+    /// Only when the call uses `--dim` or `--focus`: drawn atoms that are dimmed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub atoms_dimmed: Option<usize>,
     pub bonds: BondCounts,
     pub canvas: [u32; 2],
     pub outputs: Vec<OutputEntry>,
@@ -167,6 +170,9 @@ pub struct MetaAtom {
     pub index: usize,
     pub element: String,
     pub drawn: bool,
+    /// Only when the call uses `--dim` or `--focus`: drawn, and drawn dimmed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimmed: Option<bool>,
     pub x: f64,
     pub y: f64,
     pub r: f64,

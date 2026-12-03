@@ -95,6 +95,7 @@ pub fn segment_bond(
             thickness: thickness.max(1.0),
             color,
             bond_id,
+            dimmed: false,
         });
     }
 

@@ -12,7 +12,8 @@ Text marked **[impl]** was added or changed while implementing version 0.2.0,
 so that this document and the program agree; the section "Changes made during
 implementation" at the end lists every such point. Text marked **[surface]**
 belongs to the point-cloud surfaces (`--surface`) and the detail view
-(`--center-atoms`), added afterwards.
+(`--center-atoms`), added afterwards. Text marked **[dim]** belongs to
+dimming (`--dim`, `--focus`, `--dim-strength`), added after that.
 
 ## Principles
 
@@ -223,6 +224,8 @@ gives identical SVG and PNG files.
 | `--mode-scale F` | Length factor for the vectors (default 1). **[impl]** It scales the arrow length only. **[impl, changed]** Its magnitude must be greater than 0 and at most 1000; a negative factor reverses the arrows (the phase of a mode is arbitrary). Arrowhead rule (shared renderer): an arrowhead points along its drawn shaft; its length is the configured `[vectors] arrowhead_length` in Angstrom, not multiplied by `F`; an arrow shorter than that gets a head of half its length; the head's width is its length times `arrowhead_width_ratio`, so a shortened head is also narrower (the Python original keeps the width when it shortens the head). |
 | `--labels [all\|LIST]` | Atom labels in the viewer's style (`C4`). Bare `--labels` means all drawn atoms. Meant for checking a view; finished figures usually take labels from `--meta` instead. **[impl]** Labels use the viewer's label style unchanged: text in the theme's HUD colour on a box of `RenderConfig::label_bg_color`: black on light grey (240,240,240) in the `print` and `light` themes, light text on dark grey (30,30,30) in the others. The box colour is not settable in the config file. |
 | `--select-atoms LIST`, `--select-bonds I-J,...` | Selection rings / highlighted bonds in the theme's selection colour, as in the viewer. **[impl]** Both repeatable; selecting a hidden atom, or a pair with no drawn bond, gives a warning. |
+| `--dim LIST[@N]` | **[dim]** Draw these atoms faded towards the background, with their half of each bond, their mode arrows and labels, so that the eye goes to the rest (see "Dimming"). `@N` applies the list to input N only (`@1,3` to several; without `@`: every input), as `@N` of `--bond` does. Repeatable. Atom numbers are checked against the inputs the list applies to; a number out of range, or an input number out of range, is a usage error. |
+| `--focus LIST[@N]` | **[dim]** Dim every atom except these. `@N`, repeats and checks as for `--dim`; the atoms of all `--focus` lists that apply to an input are the ones kept. With `--dim` as well, an atom is dimmed if either flag dims it. |
 
 **[impl]** `--labels 1-5` and `--labels=1-5` both work, as do `--fog 0.8` and
 `--fog=0.8`. A value is taken from the next word only if it is a valid value,
@@ -241,10 +244,12 @@ Bond detection and the non-covalent rules are the viewer's
 | `--no-config` | Ignore config files; built-in defaults only. |
 | `--fog [DENSITY]` | Depth fog (off by default). Bare `--fog` uses the configured density. |
 | `--effects off\|highlights\|shadows\|both` | 3D effects (default `off`). |
+| `--dim-strength F` | **[dim]** How far dimmed atoms fade towards the theme's background colour: 0 = not at all, 1 = all the way. Default: `[dim] strength` of the config file, built-in 0.65. `F` outside 0 to 1 is a usage error. |
 
 Config handling: geometry and sizes (atoms, bonds, vectors, labels, fog
 density, shadows, highlights, **[surface]** and the sizes and opacities of
-`[surface]`) always come from the config file when one is found. Its colours
+`[surface]`, **[dim]** and `[dim] strength`) always come from the config file
+when one is found. Its colours
 (the `[theme]` table with base theme and colour overrides, **[surface]** and
 the colours of `[surface]`) are used **only** with `--theme config`; with any
 named theme the colours are that theme's built-in ones. The summary reports
@@ -252,9 +257,54 @@ which config file was used.
 
 **[impl]** Every number in the config file must be finite, and
 `[bonds.covalent] segment_length` must be at least 0.01 Angstrom (bonds are
-drawn as segments of that length); otherwise the run stops with exit 1 and a
-message naming the key. With `--theme config`, an unknown `[theme] base`
+drawn as segments of that length), **[dim]** and `[dim] strength` must be
+from 0 to 1; otherwise the run stops with exit 1 and a message naming the
+key. With `--theme config`, an unknown `[theme] base`
 falls back to `scifi`, as in the viewer, with a warning in the summary.
+
+### Dimming
+
+**[dim]** Dimming draws part of a molecule faded, to keep the eye on the
+rest: a reaction centre, an active site, the group a slide is about. The
+shared renderer does it (`render::dim`), so the interactive viewer (keys `z`
+and `Z`) and `quickortep render` (`--dim`, `--focus`) draw it the same way.
+
+- **What fades:** a dimmed atom's fill, outline and meridians, its shadow and
+  highlight (`--effects`), its label, box and text (`--labels`), its
+  normal-mode arrow (`--mode`), and its half of each bond.
+- **Bonds:** a bond between a dimmed and an undimmed atom changes colour in
+  the middle of its visible part (the part between the two atom spheres);
+  each half follows its own atom, and the halves are cut so that the change
+  is exactly there. A dashed bond (`nci`) keeps its dashes: each dash follows
+  the half its middle lies in. A bond between two dimmed atoms is dimmed
+  whole.
+- **How:** every colour of a dimmed object is blended `F` of the way towards
+  the theme's background colour (`--dim-strength F`). Nothing becomes
+  transparent: a dimmed atom stays opaque and still hides what is behind it,
+  and the X11 window shows exactly what the SVG shows. With `--transparent`
+  the colours still fade towards the theme's background colour (as fog does),
+  so a transparent figure belongs on a background of about that colour (the
+  `scifi` theme's is (8, 12, 20), close to dark slides).
+- **Not dimmed:** selection rings and highlighted bonds (`--select-atoms`,
+  `--select-bonds`), and a surface (`--surface`; its own fading is
+  `--surface-fade`).
+- **With fog:** a dimmed atom is fogged as well; both blend towards the
+  background colour, so their order does not matter.
+- **Nothing moves:** canvas, scale and the layout JSON are those of the same
+  call without dimming; only colours change.
+- **Warnings:** hidden atoms (`--hide`, `--hydrogens`) are not drawn, dimmed
+  or not. For an input that a list applies to, a result with no drawn atom
+  dimmed gives the warning `no drawn atom is dimmed`, and one with every drawn
+  atom dimmed gives `every drawn atom is dimmed, so nothing stands out`.
+- **In the viewer:** `z` dims every atom outside the selection (click,
+  Shift+click; a selected bond counts as its two atoms); with nothing
+  selected it undims everything. `Z` dims the selected atoms, adding to those
+  already dimmed. Both use up the selection, so `z` right after either
+  undims, and a new selection with `z` moves the focus. Dimming stays across
+  frames and the hydrogen toggle (hidden hydrogens outside the focus are
+  dimmed when shown again), the HUD shows the number of drawn atoms that are
+  dimmed, and the `s` export keeps it. The strength is `[dim] strength` of
+  the config file.
 
 ### Surface (a cloud of points over the molecule)
 
@@ -426,6 +476,11 @@ One JSON object, pretty-printed:
 }
 ```
 
+**[dim]** With `--dim` or `--focus` (for any input), every render has
+`atoms_dimmed` after `atoms_drawn`: the number of drawn atoms that are dimmed
+(0 for an input that no list applies to). Without these flags the key is
+absent.
+
 **[surface]** With a surface, two keys are added (they are absent without
 one): `surface_value_scale` after `scale_px_per_angstrom`, only with
 `--surface-value`, and `surface` at the end of the render of each input that
@@ -538,6 +593,10 @@ seen end-on that leaves no visible segment. Pixel values are rounded to
   from that atom's own displacement exactly as the renderer projects the
   arrow's end; `null` for an atom without a drawn arrow (hidden, or drawn
   length below 0.001 Angstrom). Without `--mode` the key is absent.
+
+**[dim]** With `--dim` or `--focus`, every atom has `dimmed` after `drawn`:
+`true` if the atom is drawn dimmed (a hidden atom is `false`). Without these
+flags the key is absent.
 
 **[surface]** With a surface, the layout has a `surface` array after `bonds`
 (the key is absent without one), with one entry per drawn point, in the order
@@ -758,3 +817,18 @@ JSON gets no new keys then):
     (the X11 canvas is unchanged) that the SVG canvas writes with
     `stroke-opacity` / `fill-opacity`; `RenderConfig::surface`.
 46. A surface file counts among the files the run reads.
+
+Dimming (**[dim]**, added after the surfaces; nothing changes for a call
+without the new flags, and the JSON gets no new keys then):
+
+47. `--dim LIST[@N]`, `--focus LIST[@N]` and `--dim-strength F`; `[dim]
+    strength` in the config file (0 to 1, built-in 0.65).
+48. Summary: `atoms_dimmed` per render. Layout JSON: `dimmed` per atom.
+49. Shared code: `OrtepAtom::dimmed` and `ZObject::dimmed`;
+    `molecule_renderer::render` cuts a bond between a dimmed and an undimmed
+    atom in the middle of its visible part; `molecule_renderer::draw_all` and
+    `draw_labels` paint dimmed objects through `render::dim::Faded`, a canvas
+    that blends every colour towards the background; selection overlays are
+    painted unfaded; `RenderConfig::dim_strength`.
+50. Viewer: `z` (dim all but the selection; again: undim) and `Z` (dim the
+    selection); the HUD counts the dimmed atoms; the `s` export keeps them.

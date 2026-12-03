@@ -296,6 +296,34 @@ impl std::str::FromStr for AtomList {
     }
 }
 
+/// A `--dim` / `--focus` argument, `LIST[@N]`: 1-based atom numbers and
+/// ranges, for input N (`@1,3`: inputs 1 and 3) or, without `@`, for every input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputAtomList {
+    pub atoms: AtomList,
+    /// 1-based positions of the inputs it applies to; `None`: every input.
+    pub inputs: Option<Vec<usize>>,
+    /// The argument as given, for messages.
+    pub text: String,
+}
+
+impl InputAtomList {
+    pub fn applies_to(&self, position: usize) -> bool {
+        self.inputs.as_ref().is_none_or(|l| l.contains(&position))
+    }
+}
+
+impl std::str::FromStr for InputAtomList {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let (body, inputs) = match s.rsplit_once('@') {
+            Some((b, n)) => (b, Some(parse_input_positions(n).map_err(|e| format!("'{}': {}", s, e))?)),
+            None => (s, None),
+        };
+        Ok(InputAtomList { atoms: parse_atom_list(body)?, inputs, text: s.trim().to_string() })
+    }
+}
+
 fn parse_atom_number(tok: &str) -> Result<usize, String> {
     match tok.trim().parse::<usize>() {
         Ok(0) => Err("atom numbers are 1-based; got 0".into()),

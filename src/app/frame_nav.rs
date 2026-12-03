@@ -24,6 +24,11 @@ impl AppState {
         let frame = self.doc.current_frame.min(trajectory.frame_count().saturating_sub(1));
         match crate::document::Document::new(trajectory, frame) {
             Ok(new_doc) => {
+                // other atoms: the dimmed atom numbers no longer mean the same atoms
+                if new_doc.molecule.atoms.len() != self.doc.molecule.atoms.len() && !self.dimmed_atoms.is_empty() {
+                    self.dimmed_atoms.clear();
+                    self.messages.info("Dimming off (the number of atoms changed)");
+                }
                 self.doc = new_doc;
                 self.refresh_snapshot();
                 self.messages.info(&format!("Reloaded ({} frames)", self.doc.frame_count()));

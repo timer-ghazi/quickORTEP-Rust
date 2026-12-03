@@ -22,6 +22,8 @@ pub struct HudInfo<'a> {
     pub show_grid: bool,
     pub effects_3d: Effects3DMode,
     pub fog: &'a FogState,
+    /// Number of dimmed atoms (`z`, `Z`).
+    pub dimmed: usize,
     pub graph_mode: GraphMode,
     pub selection: &'a SelectionState,
     pub mode_visible: bool,
@@ -114,7 +116,11 @@ pub fn draw_hud(canvas: &mut dyn Canvas, info: &HudInfo, config: &RenderConfig) 
     } else {
         "Fog: off".to_string()
     };
-    lines.push((format!("3D: {} | {}", effects_str, fog_str), hud_color));
+    if info.dimmed > 0 {
+        lines.push((format!("3D: {} | {} | Dimmed: {}", effects_str, fog_str, info.dimmed), hud_color));
+    } else {
+        lines.push((format!("3D: {} | {}", effects_str, fog_str), hud_color));
+    }
 
     // Frame
     lines.push((format!("Frame: {}/{} | Atoms: {} | Bonds: {}", info.frame + 1, info.total_frames, info.atom_count, info.bond_count), hud_color));

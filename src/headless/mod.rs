@@ -138,6 +138,8 @@ pub struct RenderRequest {
     pub config: ConfigChoice,
     /// `None`: no fog; `Some(None)`: configured density; `Some(Some(d))`: density d.
     pub fog: Option<Option<f64>>,
+    /// `--dim-strength`; `None`: the configured strength.
+    pub dim_strength: Option<f64>,
     pub effects: Effects3DMode,
     /// `--surface...`: a point-cloud surface drawn with the molecule.
     pub surface: SurfaceOptions,
@@ -165,6 +167,7 @@ impl Default for RenderRequest {
             theme: ThemeChoice::Print,
             config: ConfigChoice::Search,
             fog: None,
+            dim_strength: None,
             effects: Effects3DMode::Off,
             surface: SurfaceOptions::default(),
         }
@@ -372,6 +375,29 @@ fn validate(req: &RenderRequest) -> Result<(), HeadlessError> {
                 n_inputs,
                 if n_inputs == 1 { "" } else { "s" },
                 n_inputs
+            )));
+        }
+    }
+    for (flag, lists) in [("--dim", &req.draw.dim), ("--focus", &req.draw.focus)] {
+        for l in lists {
+            if let Some(bad) = l.inputs.iter().flatten().find(|&&k| k == 0 || k > n_inputs) {
+                return Err(HeadlessError::usage(format!(
+                    "{} {}: input {} out of range ({} input{} given: 1-{})",
+                    flag,
+                    l.text,
+                    bad,
+                    n_inputs,
+                    if n_inputs == 1 { "" } else { "s" },
+                    n_inputs
+                )));
+            }
+        }
+    }
+    if let Some(f) = req.dim_strength {
+        if !(f.is_finite() && (0.0..=1.0).contains(&f)) {
+            return Err(HeadlessError::usage(format!(
+                "--dim-strength {}: must be a number from 0 to 1 (0 = not dimmed, 1 = the background colour)",
+                f
             )));
         }
     }
@@ -586,6 +612,9 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
     let config_path = loaded.path;
     let mut config = config::render_config(loaded.file, req.theme, &mut warnings);
     surface::apply_style(&mut config.surface, &req.surface.style)?;
+    if let Some(f) = req.dim_strength {
+        config.dim_strength = f;
+    }
     let style = Style {
         fog: req.fog.map(|d| d.unwrap_or(config.fog_density)),
         effects: req.effects,
@@ -782,6 +811,7 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
                 index: i + 1,
                 element: s.symbols[i].clone(),
                 drawn: scene.molecule.atoms[i].visible,
+                dimmed: req.draw.dimming().then(|| scene.molecule.atoms[i].visible && scene.molecule.atoms[i].dimmed),
                 x: output::round(px[i].0, 2),
                 y: output::round(px[i].1, 2),
                 r: output::round(px[i].2, 2),
@@ -897,6 +927,7 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
             energy_hartree: s.energy,
             atoms: s.positions.len(),
             atoms_drawn: s.atoms_drawn(),
+            atoms_dimmed: req.draw.dimming().then(|| s.atoms_dimmed()),
             bonds: counts,
             canvas: [place.width, place.height],
             outputs: planned

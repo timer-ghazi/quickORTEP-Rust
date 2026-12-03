@@ -13,6 +13,7 @@ quickortep molecule.xyz
 - **Trajectory support** -- scrub through optimization paths, IRC trajectories, MD runs
 - **Multiple file formats** -- XYZ, Gaussian (.log/.out), ORCA (.out)
 - **ORTEP-style rendering** -- meridian arcs, tapered bonds, depth fog, 3D highlights/shadows
+- **Dimming** -- fade part of a molecule towards the background to keep the eye on the rest
 - **Bond-centric manipulation** -- select a bond, rotate fragments, stretch bonds, twist torsions with rigid-body semantics
 - **Normal mode visualization** -- displacement vectors, frequency display, mode animation
 - **Graph overlays** -- energy, bond length, angle, and dihedral plots across trajectory frames
@@ -65,6 +66,8 @@ quickortep path/to/calc.out      # ORCA output
 | `s` | Export SVG |
 | `x` | Export XYZ |
 | `C` | Cycle themes |
+| `z` | Dim all atoms outside the selection (nothing selected: undim) |
+| `Z` | Dim the selected atoms |
 | `?` | Help overlay |
 | `q/Esc` | Quit |
 
@@ -107,6 +110,9 @@ quickortep render irc.xyz@first irc.xyz@max irc.xyz@last --ref 2 --bond 3-7:ts@2
 
 # normal mode 1 as arrows, sci-fi colours with depth fog, transparent background
 quickortep render freq.log --mode 1 --theme scifi --fog --transparent -o mode1.png
+
+# keep the eye on the reacting atoms: every other atom fades towards the background
+quickortep render ts.xyz --focus 1-6 --bond 2-5:ts -o ts.png
 
 # a surface given as points (a PCM cavity) as a wireframe over the molecule,
 # dots sized and coloured by a column of the points file

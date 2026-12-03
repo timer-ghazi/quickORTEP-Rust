@@ -104,6 +104,9 @@ base = "scifi"
 # density = 1.0               # Fog density (higher = more fog)
 # adjustment_step = 0.1       # Fog density change per keypress
 
+[dim]
+# strength = 0.65             # How far dimmed atoms fade towards the background (0-1)
+
 # ------------------------------------------
 # Interaction
 # ------------------------------------------

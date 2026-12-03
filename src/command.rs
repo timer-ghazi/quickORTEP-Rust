@@ -31,6 +31,11 @@ pub enum Command {
     AdjustFogDensity { delta: f64 },
     Cycle3DEffects,
     CycleTheme,
+    /// `z`: dim every atom outside the selection; if something is dimmed
+    /// already, undim everything instead.
+    FocusSelection,
+    /// `Z`: dim the selected atoms (added to those already dimmed).
+    DimSelection,
 
     // Graph
     CycleGraph,

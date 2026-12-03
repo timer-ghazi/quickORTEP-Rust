@@ -18,6 +18,7 @@ pub struct ConfigFile {
     pub axes: Option<AxesConfig>,
     pub grid: Option<GridConfig>,
     pub fog: Option<FogConfig>,
+    pub dim: Option<DimConfig>,
     pub interaction: Option<InteractionConfig>,
     pub hud: Option<HudConfig>,
     pub messages: Option<MessagesConfig>,
@@ -154,6 +155,14 @@ pub struct GridConfig {
 pub struct FogConfig {
     pub density: Option<f64>,
     pub adjustment_step: Option<f64>,
+}
+
+/// `[dim]`: dimmed atoms (see `render::dim`).
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct DimConfig {
+    /// 0 (not dimmed) to 1 (the background colour).
+    pub strength: Option<f64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -498,6 +507,11 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
     if let Some(f) = &cf.fog {
         if let Some(v) = f.density { rc.fog_density = v; }
         if let Some(v) = f.adjustment_step { rc.fog_adjustment_step = v; }
+    }
+
+    // Overlay dimming params
+    if let Some(d) = &cf.dim {
+        if let Some(v) = d.strength { rc.dim_strength = v; }
     }
 
     // Overlay interaction params

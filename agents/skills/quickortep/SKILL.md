@@ -122,6 +122,37 @@ Cage-like or crowded molecules often need a tilt after the automatic view
   reverses them. Arrows pointing at the viewer are seen end-on and nearly
   vanish: turn the view so the motion lies in the page.
 
+## Drawing the eye to one part (dimming)
+
+For a figure about one part of a molecule (a reaction centre, an –SNO
+group, an active site), dim the rest instead of hiding it: the context stays
+recognisable, the eye goes to the bright part.
+
+```bash
+# keep atoms 1-6 bright, fade every other atom towards the background
+quickortep render ts.xyz --focus 1-6 --bond 2-5:ts -o fig.png
+# fade one spectator group only (e.g. a solvent molecule, atoms 21-29)
+quickortep render complex.xyz --dim 21-29 -o fig.png
+```
+
+- `--focus LIST` dims every atom not listed; `--dim LIST` dims the listed
+  atoms; with both, an atom is dimmed if either dims it. Take the numbers
+  from `info`.
+- A dimmed atom's fill, outline, label and arrow fade, and so does its half
+  of each bond: a bond leaving the bright part changes colour in its middle.
+  Selection rings and surfaces are not dimmed. Nothing moves or changes size.
+- `--dim-strength F` (0 to 1, default 0.65) sets how far the dimmed part
+  fades: about 0.5 keeps more of the context, 0.8 leaves a ghost.
+- The fade goes towards the theme's background colour, also with
+  `--transparent`: on dark slides use `--theme scifi --transparent` as usual;
+  on white pages the default print theme.
+- Several inputs: `--focus 1-6@2` applies to input 2 only, as `@N` does for
+  `--bond`; without `@N` a list applies to every input (fine for an IRC row,
+  where the numbering is the same).
+- The summary's `atoms_dimmed` (per render) and the layout's per-atom
+  `dimmed` show what was dimmed; a warning says when nothing, or everything,
+  was dimmed.
+
 ## Several structures that belong together
 
 Render them in ONE call. They then share one scale, and structures with the
@@ -231,7 +262,8 @@ stdout is one JSON object: `scale_px_per_angstrom` and `warnings` at the top
 level; per render `frame`, `atoms_drawn`, bond counts by kind, `canvas`,
 output paths, `view_matrix`, `aligned_to`, `align_rmsd_angstrom`; with a
 surface also `surface_value_scale` and per render `surface` (points and
-sticks drawn, the value range). Read the warnings. Exit status 0 = written, 2 = bad arguments (the message says what is
+sticks drawn, the value range); with `--dim` or `--focus` per render
+`atoms_dimmed`. Read the warnings. Exit status 0 = written, 2 = bad arguments (the message says what is
 accepted), 1 = other failure. Keep the command line next to the figure
 (speaker notes, caption source, a comment), so it can be regenerated.
 
@@ -243,4 +275,6 @@ accepted), 1 = other failure. Keep the command line next to the figure
   and only there.
 - Related structures came from one call (same scale and orientation).
 - The style matches the background the figure will sit on.
+- If part of it is dimmed: the bright part is what the figure is about, and
+  the dimmed part is still recognisable (if not, lower `--dim-strength`).
 - The output was not mirrored, recoloured or redrawn after rendering.

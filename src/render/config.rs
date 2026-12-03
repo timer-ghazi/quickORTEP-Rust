@@ -98,6 +98,12 @@ pub struct RenderConfig {
     pub fog_density: f64,
     pub fog_adjustment_step: f64,
 
+    // Dimming
+    /// How far a dimmed atom (with its half of each bond, its arrow and its
+    /// label) is blended towards the background: 0 = not at all, 1 = all the
+    /// way. See `render::dim`.
+    pub dim_strength: f64,
+
     // Shadow
     pub shadow_offset_x: f64,
     pub shadow_offset_y: f64,
@@ -173,6 +179,7 @@ impl RenderConfig {
             axes_x_color: Color::RED, axes_y_color: Color::GREEN, axes_z_color: Color::BLUE,
             axes_thickness_multiplier: 1.2,
             fog_density: 1.0, fog_adjustment_step: 0.1,
+            dim_strength: super::dim::DEFAULT_STRENGTH,
             shadow_offset_x: 2.0, shadow_offset_y: 3.0,
             shadow_radius_factor: 1.1, shadow_darkness: 40,
             highlight_size_ratio: 0.3, highlight_offset_ratio: 0.4,

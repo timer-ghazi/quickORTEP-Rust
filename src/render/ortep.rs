@@ -58,6 +58,8 @@ pub struct OrtepAtom {
     pub covalent_radius: f64,
     pub selected: bool,
     pub visible: bool,
+    /// Drawn faded towards the background (see `render::dim`).
+    pub dimmed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +91,7 @@ impl OrtepMolecule {
                 covalent_radius,
                 selected: false,
                 visible,
+                dimmed: false,
             }
         }).collect::<Vec<_>>();
 

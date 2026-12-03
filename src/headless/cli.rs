@@ -13,7 +13,7 @@ use crate::render::surface::{SurfaceSide, SurfaceStyle};
 use super::scene::{DrawOptions, Hydrogens};
 use super::surface::SurfaceOptions;
 use super::syntax::{
-    split_input, split_surface, AtomList, BondList, Dims, FrameSpec, LabelSel, OutputTemplate, PairList,
+    split_input, split_surface, AtomList, BondList, Dims, FrameSpec, InputAtomList, LabelSel, OutputTemplate, PairList,
     PlaneAtoms, PointList, RotationList, StyleItems, ViewMatrix,
 };
 use super::{CanvasMode, ConfigChoice, HeadlessError, PngSize, RenderRequest, ThemeChoice, ViewSpec};
@@ -316,6 +316,14 @@ struct RenderArgs {
     #[arg(long, value_name = "I-J,...", help_heading = "What is drawn")]
     select_bonds: Vec<PairList>,
 
+    /// Draw these atoms faded towards the background, with their half of each bond, their mode arrows and labels, so that the eye goes to the rest. @N applies the list to input N only (@1,3 for several; without @: every input); repeatable [default: none]
+    #[arg(long, value_name = "LIST[@N]", help_heading = "What is drawn")]
+    dim: Vec<InputAtomList>,
+
+    /// Dim every atom except these, to keep the eye on them. @N as for --dim; repeatable. With --dim as well, an atom is dimmed if either flag dims it [default: none]
+    #[arg(long, value_name = "LIST[@N]", help_heading = "What is drawn")]
+    focus: Vec<InputAtomList>,
+
     // ── Style ──
     /// Colour theme; 'config' takes the whole [theme] table of the config file
     #[arg(long, value_enum, value_name = "THEME", default_value_t = ThemeArg::Print, help_heading = "Style")]
@@ -336,6 +344,10 @@ struct RenderArgs {
     /// 3D effects on atoms
     #[arg(long, value_enum, value_name = "MODE", default_value_t = EffectsArg::Off, help_heading = "Style")]
     effects: EffectsArg,
+
+    /// How far dimmed atoms (--dim, --focus) fade towards the theme's background colour, also with --transparent: 0 = not at all, 1 = all the way [default: [dim] strength of the config file, built-in 0.65]
+    #[arg(long, value_name = "F", allow_negative_numbers = true, help_heading = "Style")]
+    dim_strength: Option<f64>,
 
     // ── Surface ──
     /// Draw a surface given as a cloud of points (e.g. a PCM cavity) over the molecule: thin sticks between neighbouring points and a dot on each point, in depth order with the atoms. FILE is text with a header line of column names and one row per point, separated by tabs or blanks; it needs the columns x y z, in Angstrom, in the coordinate frame of the structure file. @N gives the file to input N (@1,3 for several; without @: every input); one file per input, repeatable [default: no surface]
@@ -495,6 +507,8 @@ fn to_request(a: &RenderArgs) -> Result<RenderRequest, HeadlessError> {
             labels: a.labels.clone(),
             select_atoms: merge(&a.select_atoms),
             select_bonds: flatten(&a.select_bonds, |l: &PairList| &l.0),
+            dim: a.dim.clone(),
+            focus: a.focus.clone(),
         },
         theme: match a.theme {
             ThemeArg::Print => ThemeChoice::Print,
@@ -512,6 +526,7 @@ fn to_request(a: &RenderArgs) -> Result<RenderRequest, HeadlessError> {
             ConfigChoice::Search
         },
         fog: a.fog,
+        dim_strength: a.dim_strength,
         effects: match a.effects {
             EffectsArg::Off => Effects3DMode::Off,
             EffectsArg::Highlights => Effects3DMode::Highlights,

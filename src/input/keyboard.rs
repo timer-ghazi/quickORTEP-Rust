@@ -67,6 +67,8 @@ pub fn keysym_to_command(
     const XK_2: u32 = 0x32;
     const XK_4: u32 = 0x34;
     const XK_5: u32 = 0x35;
+    const XK_Z_LOWER: u32 = 0x7a;
+    const XK_Z_UPPER: u32 = 0x5a;
 
     match keysym {
         XK_H if !shift => Some(Command::Rotate { axis: Axis::Y, degrees: -rotation_deg }),
@@ -116,6 +118,8 @@ pub fn keysym_to_command(
         XK_PAREN_LEFT => Some(Command::AdjustFogDensity { delta: -0.1 }),
         XK_PAREN_RIGHT => Some(Command::AdjustFogDensity { delta: 0.1 }),
         XK_3 => Some(Command::Cycle3DEffects),
+        XK_Z_LOWER => Some(Command::FocusSelection),
+        XK_Z_UPPER => Some(Command::DimSelection),
         XK_T_LOWER => Some(Command::StandardOrientation),
         XK_T_UPPER => Some(Command::StandardOrientationAllFrames),
         XK_P => Some(Command::CycleGraph),
