@@ -1,7 +1,7 @@
 //! Drawing and layout: one routine draws a scene on any `Canvas` (the SVG
 //! canvas for output, a measuring canvas for layout), so the bounding box is
 //! that of what is actually drawn: atoms, borders, bonds, arrows, shadows,
-//! selection rings and labels.
+//! selection rings, labels, and the sticks and dots of a surface.
 
 use crate::render::canvas::Canvas;
 use crate::render::color::Color;
@@ -11,6 +11,7 @@ use crate::render::fog;
 use crate::render::molecule_renderer;
 use crate::render::ortep::OrtepMolecule;
 use crate::render::projection::ViewState;
+use crate::render::surface::{self, SurfaceCloud};
 use crate::render::svg::SvgCanvas;
 use crate::render::zobjects::ZObject;
 use crate::ui::selection::SelectionState;
@@ -22,6 +23,9 @@ pub struct Scene {
     /// Per atom (0-based): draw its label.
     pub labels: Vec<bool>,
     pub selection: SelectionState,
+    /// A point-cloud surface drawn with the molecule (`--surface`), in the
+    /// same frame as the molecule's coordinates.
+    pub surface: Option<SurfaceCloud>,
 }
 
 /// Style switches that are not part of `RenderConfig`.
@@ -46,9 +50,20 @@ pub fn view_state(scale: f64, offset_x: f64, offset_y: f64) -> ViewState {
     v
 }
 
+/// Size of a canvas that has one; the measuring canvas is unbounded.
+fn bounded_size(canvas: &dyn Canvas) -> Option<(f64, f64)> {
+    let (w, h) = canvas.size();
+    (w != u32::MAX && h != u32::MAX).then_some((w as f64, h as f64))
+}
+
 /// Draw a scene exactly as the viewer draws a frame: render to z-sorted
 /// objects, attach labels, apply fog, `draw_all` with selection and 3D
 /// effects, then labels on top. Returns the drawn objects.
+///
+/// A surface is drawn in the same far-to-near pass: its sticks and dots are
+/// merged into the molecule's depth order (`surface::draw_merged`), and the
+/// molecule itself still goes through `draw_all`, so it looks exactly as it
+/// does without the surface. Fog and 3D effects act on the molecule only.
 pub fn draw_scene(
     scene: &Scene,
     view: &ViewState,
@@ -63,14 +78,17 @@ pub fn draw_scene(
     if let Some(density) = style.fog {
         fog::apply_fog(&mut objects, config.background, density);
     }
-    molecule_renderer::draw_all(
-        &objects,
-        canvas,
-        config,
-        view.scale,
-        Some((&scene.selection, config.selection_color)),
-        style.effects,
-    );
+    let selection = Some((&scene.selection, config.selection_color));
+    match &scene.surface {
+        None => molecule_renderer::draw_all(&objects, canvas, config, view.scale, selection, style.effects),
+        Some(cloud) => {
+            let elements = surface::elements(cloud, view, &config.surface, config.background);
+            let clip = bounded_size(canvas);
+            surface::draw_merged(&objects, &elements, canvas, clip, |run, canvas| {
+                molecule_renderer::draw_all(run, canvas, config, view.scale, selection, style.effects)
+            });
+        }
+    }
     molecule_renderer::draw_labels(&objects, canvas, config, view.scale);
     objects
 }

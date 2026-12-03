@@ -14,9 +14,11 @@ pub mod cli;
 pub mod config;
 pub mod error;
 pub mod layout;
+pub mod mesh;
 pub mod orient;
 pub mod output;
 pub mod scene;
+pub mod surface;
 pub mod syntax;
 pub mod write;
 
@@ -37,9 +39,10 @@ use layout::{Placement, Scene, Style};
 use orient::V3;
 use output::{
     BondCounts, Info, InfoAtom, InfoBond, InfoEnergies, InfoFrequencies, InfoImaginary, Meta, MetaAtom,
-    MetaBond, OutputEntry, RenderEntry, Summary,
+    MetaBond, MetaSurfacePoint, OutputEntry, RenderEntry, Summary, SurfaceEntry,
 };
 use scene::{DrawOptions, Loader, Structure};
+use surface::{Surface, SurfaceOptions};
 use syntax::{Axis, AtomList, Dims, FrameSpec, InputSpec, OutputFormat, OutputTemplate};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -120,6 +123,9 @@ pub struct RenderRequest {
     /// Fixed scale in px/Angstrom instead of fitting.
     pub scale: Option<f64>,
     pub pad: f64,
+    /// 1-based atoms whose centroid is put at the centre of a `Size` canvas
+    /// (a zoomed detail, with `scale`); `None`: the drawing is centred.
+    pub center_atoms: Option<AtomList>,
     pub view: ViewSpec,
     pub rotations: Vec<(Axis, f64)>,
     /// 1-based input position of the reference structure.
@@ -133,6 +139,8 @@ pub struct RenderRequest {
     /// `None`: no fog; `Some(None)`: configured density; `Some(Some(d))`: density d.
     pub fog: Option<Option<f64>>,
     pub effects: Effects3DMode,
+    /// `--surface...`: a point-cloud surface drawn with the molecule.
+    pub surface: SurfaceOptions,
 }
 
 impl Default for RenderRequest {
@@ -147,6 +155,7 @@ impl Default for RenderRequest {
             canvas: CanvasMode::Fit(Dims { w: 800, h: 800 }),
             scale: None,
             pad: 16.0,
+            center_atoms: None,
             view: ViewSpec::Auto,
             rotations: Vec::new(),
             reference: 1,
@@ -157,6 +166,7 @@ impl Default for RenderRequest {
             config: ConfigChoice::Search,
             fog: None,
             effects: Effects3DMode::Off,
+            surface: SurfaceOptions::default(),
         }
     }
 }
@@ -296,8 +306,14 @@ fn views(
 }
 
 /// Apply the view: camera coordinates (right-handed) for every atom, and the
-/// renderer-frame scene.
-fn make_scene(s: &Structure, m: &Matrix3<f64>, mode_scale: f64) -> (Scene, Vec<V3>) {
+/// renderer-frame scene. A surface goes through the same matrix and the same
+/// origin as the atoms (`Surface::cloud`).
+fn make_scene(
+    s: &Structure,
+    m: &Matrix3<f64>,
+    mode_scale: f64,
+    surface: Option<(&Surface, Option<f64>, crate::render::surface::SurfaceSide)>,
+) -> (Scene, Vec<V3>) {
     let centre = orient::centroid(&s.positions);
     let camera: Vec<V3> = s.positions.iter().map(|p| m * (p - centre)).collect();
     let mut molecule = s.molecule.clone();
@@ -317,7 +333,8 @@ fn make_scene(s: &Structure, m: &Matrix3<f64>, mode_scale: f64) -> (Scene, Vec<V
             .collect();
         molecule.vector_scale = mode_scale;
     }
-    let scene = Scene { molecule, labels: s.labels.clone(), selection: s.selection.clone() };
+    let surface = surface.map(|(sf, value_scale, side)| sf.cloud(m, &centre, value_scale, side));
+    let scene = Scene { molecule, labels: s.labels.clone(), selection: s.selection.clone(), surface };
     (scene, camera)
 }
 
@@ -415,7 +432,26 @@ fn validate(req: &RenderRequest) -> Result<(), HeadlessError> {
             )));
         }
     }
+    if let Some(list) = &req.center_atoms {
+        if list.is_empty() {
+            return Err(HeadlessError::usage("--center-atoms needs at least one atom"));
+        }
+        if !matches!(req.canvas, CanvasMode::Size(_)) {
+            return Err(HeadlessError::usage(
+                "--center-atoms needs --size WxH (the canvas whose centre the atoms are put at); add --scale S to zoom in",
+            ));
+        }
+    }
+    req.surface.validate(n_inputs)?;
     Ok(())
+}
+
+/// A group name as JSON: a number where it is a whole number, else the text.
+fn group_json(group: Option<&str>) -> serde_json::Value {
+    match group {
+        None => serde_json::Value::Null,
+        Some(g) => g.parse::<i64>().map(serde_json::Value::from).unwrap_or_else(|_| serde_json::Value::from(g)),
+    }
 }
 
 /// Largest `--pad` (px).
@@ -548,7 +584,8 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
     let mut warnings = loaded.warnings;
     let config_report = loaded.report;
     let config_path = loaded.path;
-    let config = config::render_config(loaded.file, req.theme, &mut warnings);
+    let mut config = config::render_config(loaded.file, req.theme, &mut warnings);
+    surface::apply_style(&mut config.surface, &req.surface.style)?;
     let style = Style {
         fog: req.fog.map(|d| d.unwrap_or(config.fog_density)),
         effects: req.effects,
@@ -563,11 +600,65 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
         structures.push(s);
     }
 
+    // ── surfaces: one points file per input, read in the frame of its structure ──
+    let mut surfaces: Vec<Option<Surface>> = Vec::with_capacity(structures.len());
+    for s in &structures {
+        let surface = match req.surface.file_for(s.position) {
+            Some(spec) => Some(Surface::load(
+                &spec.path,
+                s.position,
+                &s.input,
+                &s.positions,
+                &req.surface,
+                config.surface.wire_cutoff,
+                &mut warnings,
+            )?),
+            None => None,
+        };
+        surfaces.push(surface);
+    }
+    // one value scale for every surface of the call
+    let surface_value_scale = req.surface.value.as_ref().map(|_| {
+        req.surface
+            .value_max
+            .unwrap_or_else(|| surfaces.iter().flatten().filter_map(|s| s.largest_value()).fold(0.0, f64::max))
+    });
+    if let (Some(limit), Some(scale)) = (req.surface.value_max, surface_value_scale) {
+        for (s, sf) in structures.iter().zip(&surfaces) {
+            let above = sf.iter().flat_map(|sf| sf.values.iter().flatten()).filter(|v| v.abs() > scale).count();
+            if above > 0 {
+                warnings.push(format!(
+                    "input {} ('{}'): {} point{} of the surface exceed --surface-value-max {}; their dots have the largest size",
+                    s.position,
+                    s.label(),
+                    above,
+                    if above == 1 { "" } else { "s" },
+                    limit
+                ));
+            }
+        }
+    }
+    if let Some(list) = &req.center_atoms {
+        for s in &structures {
+            let n = s.positions.len();
+            if let Some(bad) = list.max().filter(|&m| m > n) {
+                return Err(HeadlessError::usage(format!(
+                    "--center-atoms: atom {} out of range ('{}' has {} atoms: 1-{})",
+                    bad, s.input, n, n
+                )));
+            }
+        }
+    }
+
     let views = views(req, &structures, &mut warnings)?;
     let scenes: Vec<(Scene, Vec<V3>)> = structures
         .iter()
         .zip(&views)
-        .map(|(s, (m, _, _))| make_scene(s, m, req.draw.mode_scale))
+        .zip(&surfaces)
+        .map(|((s, (m, _, _)), sf)| {
+            let surface = sf.as_ref().map(|sf| (sf, surface_value_scale, req.surface.side));
+            make_scene(s, m, req.draw.mode_scale, surface)
+        })
         .collect();
 
     let scale = match (req.scale, req.canvas) {
@@ -612,9 +703,25 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
                 syntax::MAX_CANVAS_SIDE
             )));
         }
-        let place: Placement = match req.canvas {
-            CanvasMode::Fit(_) => layout::place_tight(&bbox, req.pad),
-            CanvasMode::Size(d) => {
+        let place: Placement = match (req.canvas, &req.center_atoms) {
+            (CanvasMode::Fit(_), _) => layout::place_tight(&bbox, req.pad),
+            // a detail: the centroid of the listed atoms at the centre of the canvas;
+            // what does not fit is meant to be cut off
+            (CanvasMode::Size(d), Some(list)) => {
+                let atoms = list.atoms(s.positions.len());
+                let n = atoms.len() as f64;
+                let (cx, cy) = atoms.iter().fold((0.0, 0.0), |(x, y), &a| {
+                    let atom = &scene.molecule.atoms[a - 1];
+                    (x + atom.x, y + atom.y)
+                });
+                Placement {
+                    width: d.w,
+                    height: d.h,
+                    offset_x: d.w as f64 / 2.0 - cx / n * scale,
+                    offset_y: d.h as f64 / 2.0 - cy / n * scale,
+                }
+            }
+            (CanvasMode::Size(d), None) => {
                 if bbox.width() > d.w as f64 || bbox.height() > d.h as f64 {
                     warnings.push(format!(
                         "input {} ('{}'): the drawing ({:.0}x{:.0}) at --scale {} overflows the {}x{} canvas and is clipped",
@@ -708,6 +815,62 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
                 }
             })
             .collect();
+        // the surface, from the code that draws it
+        let mut meta_surface = None;
+        let mut surface_entry = None;
+        if let (Some(cloud), Some(sf)) = (&scene.surface, &surfaces[k]) {
+            let dots = crate::render::surface::dot_geometry(cloud, &view, &config.surface);
+            let elements = crate::render::surface::elements(cloud, &view, &config.surface, config.background);
+            let (sticks_drawn, points_drawn) = crate::render::surface::count(&elements);
+            let hidden_marks: Vec<String> = dots
+                .iter()
+                .enumerate()
+                .filter(|(i, d)| sf.marked[*i] && !d.drawn)
+                .map(|(i, _)| sf.ids[i].to_string())
+                .collect();
+            if !hidden_marks.is_empty() {
+                warnings.push(format!(
+                    "input {} ('{}'): --surface-mark: point{} {} {} on the side that --surface-side leaves out, so {} not drawn",
+                    k + 1,
+                    s.label(),
+                    if hidden_marks.len() == 1 { "" } else { "s" },
+                    hidden_marks.join(", "),
+                    if hidden_marks.len() == 1 { "is" } else { "are" },
+                    if hidden_marks.len() == 1 { "it is" } else { "they are" }
+                ));
+            }
+            meta_surface = Some(
+                dots.iter()
+                    .enumerate()
+                    .filter(|(_, d)| d.drawn)
+                    .map(|(i, d)| MetaSurfacePoint {
+                        point: sf.ids[i],
+                        group: group_json(sf.groups.as_ref().map(|g| g[i].as_str())),
+                        x: output::round(d.x, 2),
+                        y: output::round(d.y, 2),
+                        r: output::round(d.radius, 2),
+                        depth: output::round(d.depth, 4),
+                        value: sf.values.as_ref().map(|v| v[i]),
+                        side: if d.front { "front" } else { "back" }.to_string(),
+                    })
+                    .collect(),
+            );
+            surface_entry = Some(SurfaceEntry {
+                file: sf.path.clone(),
+                points: sf.positions.len(),
+                points_drawn,
+                sticks: sf.sticks.len(),
+                sticks_drawn,
+                mesh: sf.mesh.name().to_string(),
+                group_column: sf.group_column.clone(),
+                groups: sf.group_count,
+                value_column: sf.value_column.clone(),
+                value_range: sf.value_range(),
+                fade_column: sf.fade_column.clone(),
+                marked: sf.ids.iter().zip(&sf.marked).filter(|(_, m)| **m).map(|(id, _)| *id).collect(),
+            });
+        }
+
         let rows = output::matrix_rows(m);
         let meta = Meta {
             input: s.input.clone(),
@@ -717,6 +880,7 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
             view_matrix: rows,
             atoms: meta_atoms,
             bonds: meta_bonds,
+            surface: meta_surface,
         };
 
         if !meta.is_finite() || rows.iter().flatten().any(|v| !v.is_finite()) || rmsd.is_some_and(|r| !r.is_finite()) {
@@ -747,6 +911,7 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
             view_matrix: rows,
             aligned_to: *aligned_to,
             align_rmsd_angstrom: *rmsd,
+            surface: surface_entry,
         });
         let background = (!req.transparent).then_some(config.background);
         figures.push(Figure { svg: svg_string, background, meta, outputs: planned, meta_path });
@@ -757,6 +922,7 @@ pub fn compose(req: &RenderRequest) -> Result<Composition, HeadlessError> {
         theme: req.theme.name().to_string(),
         config: config_report,
         scale_px_per_angstrom: scale,
+        surface_value_scale,
         renders: entries,
         warnings,
     };
@@ -794,6 +960,11 @@ pub fn render(req: &RenderRequest) -> Result<Summary, HeadlessError> {
         .enumerate()
         .map(|(k, r)| write::ReadFile { path: r.input.clone().into(), what: format!("input {}", k + 1) })
         .collect();
+    for (k, r) in comp.summary.renders.iter().enumerate() {
+        if let Some(sf) = &r.surface {
+            reads.push(write::ReadFile { path: sf.file.clone().into(), what: format!("the surface file of input {}", k + 1) });
+        }
+    }
     if let Some(p) = &comp.config_path {
         reads.push(write::ReadFile { path: p.clone(), what: "the config file".into() });
     }
@@ -1042,7 +1213,7 @@ mod tests {
         let mut molecule = crate::render::ortep::OrtepMolecule::from_molecule(&mol);
         molecule.vectors = vec![(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 0.0)];
         molecule.vector_scale = 2.0;
-        let scene = Scene { molecule, labels: vec![false; 3], selection: Default::default() };
+        let scene = Scene { molecule, labels: vec![false; 3], selection: Default::default(), surface: None };
         let view = layout::view_state(10.0, 50.0, 50.0);
         let t = vector_tips(&scene, &view);
         assert_eq!(t[0], Some((70.0, 50.0)));

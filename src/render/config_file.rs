@@ -24,6 +24,7 @@ pub struct ConfigFile {
     pub graph: Option<GraphConfig>,
     pub window: Option<WindowConfig>,
     pub animation: Option<AnimationConfig>,
+    pub surface: Option<SurfaceConfig>,
 }
 
 #[derive(Deserialize, Default)]
@@ -204,6 +205,76 @@ pub struct AnimationConfig {
     pub tick_rate: Option<u32>,
     pub default_speed: Option<f64>,
     pub mode_amplitude: Option<f64>,
+}
+
+/// `[surface]`: how a point-cloud surface (headless `--surface`) is drawn.
+/// The keys are those of `render::surface::SurfaceStyle`.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct SurfaceConfig {
+    pub wire_color: Option<[u8; 3]>,
+    pub neutral_color: Option<[u8; 3]>,
+    pub positive_color: Option<[u8; 3]>,
+    pub negative_color: Option<[u8; 3]>,
+    pub mark_color: Option<[u8; 3]>,
+    pub wire_width: Option<f64>,
+    pub wire_min_width_px: Option<f64>,
+    pub wire_opacity: Option<f64>,
+    pub dot_radius: Option<f64>,
+    pub dot_min_radius_px: Option<f64>,
+    pub dot_max_radius: Option<f64>,
+    pub dot_opacity: Option<f64>,
+    pub dot_rim_width: Option<f64>,
+    pub back_opacity: Option<f64>,
+    pub fade_floor: Option<f64>,
+    pub neutral_below: Option<f64>,
+    pub mark_width: Option<f64>,
+    pub mark_gap: Option<f64>,
+    pub wire_cutoff: Option<f64>,
+    pub zoom_limit: Option<f64>,
+}
+
+impl SurfaceConfig {
+    /// The colours that are set, by key.
+    pub fn colors(&self) -> [(&'static str, Option<[u8; 3]>); 5] {
+        [
+            ("wire_color", self.wire_color),
+            ("neutral_color", self.neutral_color),
+            ("positive_color", self.positive_color),
+            ("negative_color", self.negative_color),
+            ("mark_color", self.mark_color),
+        ]
+    }
+
+    /// The numbers that are set, by key.
+    pub fn numbers(&self) -> [(&'static str, Option<f64>); 15] {
+        [
+            ("wire_width", self.wire_width),
+            ("wire_min_width_px", self.wire_min_width_px),
+            ("wire_opacity", self.wire_opacity),
+            ("dot_radius", self.dot_radius),
+            ("dot_min_radius_px", self.dot_min_radius_px),
+            ("dot_max_radius", self.dot_max_radius),
+            ("dot_opacity", self.dot_opacity),
+            ("dot_rim_width", self.dot_rim_width),
+            ("back_opacity", self.back_opacity),
+            ("fade_floor", self.fade_floor),
+            ("neutral_below", self.neutral_below),
+            ("mark_width", self.mark_width),
+            ("mark_gap", self.mark_gap),
+            ("wire_cutoff", self.wire_cutoff),
+            ("zoom_limit", self.zoom_limit),
+        ]
+    }
+
+    /// Forget the colours (they then stay the theme's).
+    pub fn clear_colors(&mut self) {
+        self.wire_color = None;
+        self.neutral_color = None;
+        self.positive_color = None;
+        self.negative_color = None;
+        self.mark_color = None;
+    }
 }
 
 // ── Config source tracking ──
@@ -474,6 +545,22 @@ pub fn resolve(cf: &ConfigFile) -> RenderConfig {
         if let Some(v) = anim.mode_amplitude { rc.animation_mode_amplitude = v; }
     }
 
+    // Overlay surface params. A number outside its range is left at its
+    // default here (the viewer does not draw surfaces); the headless mode
+    // reports it as an error before it gets this far.
+    if let Some(s) = &cf.surface {
+        for (key, color) in s.colors() {
+            if let Some(c) = color {
+                rc.surface.set_color(key, Color::from_rgb(c));
+            }
+        }
+        for (key, number) in s.numbers() {
+            if let Some(v) = number {
+                let _ = rc.surface.set_number(key, v);
+            }
+        }
+    }
+
     rc
 }
 
@@ -710,6 +797,34 @@ mod tests {
         assert_eq!(rc.graph_thumb_width, 250.0);
         assert_eq!(rc.window_width, 800);
         assert_eq!(rc.window_height, 600);
+    }
+
+    #[test]
+    fn test_surface_override() {
+        let toml_str = r#"
+            [surface]
+            wire_color = [10, 20, 30]
+            wire_width = 0.05
+            back_opacity = 0.5
+            wire_cutoff = 2.0
+            dot_opacity = 7.0
+        "#;
+        let cf: ConfigFile = toml::from_str(toml_str).unwrap();
+        let rc = resolve(&cf);
+        assert_eq!(rc.surface.wire_color, Color::new(10, 20, 30));
+        assert_eq!(rc.surface.wire_width, 0.05);
+        assert_eq!(rc.surface.back_opacity, 0.5);
+        assert_eq!(rc.surface.wire_cutoff, 2.0);
+        // untouched keys keep the theme's values; an impossible value is not applied
+        let scifi = RenderConfig::scifi();
+        assert_eq!(rc.surface.positive_color, scifi.surface.positive_color);
+        assert_eq!(rc.surface.dot_opacity, scifi.surface.dot_opacity);
+        // the key lists of the config table and of the style are the same
+        let s = SurfaceConfig::default();
+        let numbers: Vec<&str> = s.numbers().iter().map(|(k, _)| *k).collect();
+        let colors: Vec<&str> = s.colors().iter().map(|(k, _)| *k).collect();
+        assert_eq!(numbers, crate::render::surface::SurfaceStyle::NUMBER_KEYS);
+        assert_eq!(colors, crate::render::surface::SurfaceStyle::COLOR_KEYS);
     }
 
     #[test]

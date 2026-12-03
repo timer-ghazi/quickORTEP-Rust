@@ -146,3 +146,33 @@ base = "scifi"
 [window]
 # width = 700                 # Window width in pixels
 # height = 700                # Window height in pixels
+
+# ------------------------------------------
+# Surface point clouds (quickortep render --surface)
+# ------------------------------------------
+# A surface given as points (e.g. a PCM cavity) drawn over the molecule:
+# sticks between neighbouring points, a dot on each point. Not drawn in the
+# interactive viewer. Lengths are in Angstroms, opacities run from 0 to 1.
+# The colours below are used only with --theme config (as the [theme] colours);
+# sizes and opacities always. On the command line: --surface-style KEY=VALUE.
+[surface]
+# wire_color = [126, 146, 190]     # Sticks (dark themes; print and light: [92, 108, 150])
+# neutral_color = [176, 190, 222]  # Dots without a value or below the threshold ([70, 84, 122])
+# positive_color = [255, 64, 208]  # Dots with a positive value ([214, 0, 150])
+# negative_color = [140, 255, 48]  # Dots with a negative value ([0, 150, 60])
+# mark_color = [255, 255, 255]     # Rings of --surface-mark ([0, 130, 230])
+# wire_width = 0.014          # Stick width in Angstroms
+# wire_min_width_px = 0.5     # Minimum stick width in pixels
+# wire_opacity = 0.55         # Stick opacity
+# dot_radius = 0.028          # Radius of a dot without a value; the smallest dot with one
+# dot_min_radius_px = 0.9     # Minimum dot radius in pixels
+# dot_max_radius = 0.2        # Radius of the dot at the value scale (area is proportional to |value|)
+# dot_opacity = 0.92          # Dot opacity
+# dot_rim_width = 0.012       # Rim (background colour) around a dot that shows a sign; 0 = none
+# back_opacity = 0.35         # Opacity factor of the far side of the surface
+# fade_floor = 0.18           # Opacity factor of a point whose --surface-fade value is 0
+# neutral_below = 0.02        # Fraction of the value scale below which a dot is neutral
+# mark_width = 0.03           # Width of a mark ring
+# mark_gap = 0.07             # Gap between a dot and its mark ring
+# wire_cutoff = 1.6           # Sticks longer than this many median sticks of their sphere are left out
+# zoom_limit = 50.0           # Scale (px per Angstrom) above which sticks and dots stop growing

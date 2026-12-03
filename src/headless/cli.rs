@@ -8,11 +8,13 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::render::effects::Effects3DMode;
+use crate::render::surface::{SurfaceSide, SurfaceStyle};
 
 use super::scene::{DrawOptions, Hydrogens};
+use super::surface::SurfaceOptions;
 use super::syntax::{
-    split_input, AtomList, BondList, Dims, FrameSpec, LabelSel, OutputTemplate, PairList, PlaneAtoms,
-    RotationList, ViewMatrix,
+    split_input, split_surface, AtomList, BondList, Dims, FrameSpec, LabelSel, OutputTemplate, PairList,
+    PlaneAtoms, PointList, RotationList, StyleItems, ViewMatrix,
 };
 use super::{CanvasMode, ConfigChoice, HeadlessError, PngSize, RenderRequest, ThemeChoice, ViewSpec};
 
@@ -60,6 +62,15 @@ EXAMPLES:
   # reproduce a figure exactly: take view_matrix and scale_px_per_angstrom from a summary
   quickortep render b.xyz --view-matrix 1,0,0,0,0,-1,0,1,0 --no-align --scale 61.2 -o b.svg
   quickortep render b.xyz --view-matrix '[[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]' --no-align --scale 61.2 -o b.svg
+
+  # a PCM cavity as a wireframe of its surface points, dots sized and coloured by the charge
+  # column, faint where the switching function is small; two structures on one charge scale
+  quickortep render a.xyz b.xyz --surface a_points.tsv@1 --surface b_points.tsv@2 \
+      --surface-value q_tot --surface-fade switch --theme scifi -o 'cavity_{\x1b[0mn}.png'
+
+  # a detail of it: atoms 1, 8, 9 at the centre of a 600x500 canvas, at 150 px per Angstrom
+  quickortep render a.xyz --surface a_points.tsv --surface-value q_tot --surface-mark 509,1380 \
+      --center-atoms 1,8,9 --size 600x500 --scale 150 -o detail.png
 
 Inputs: .xyz/.trj (single or multi-frame), Gaussian .log/.out, ORCA .out.
 SPEC (after @ or with --frame): N (1-based), first, last, min, max (lowest/highest energy).
@@ -135,6 +146,45 @@ enum EffectsArg {
     Both,
 }
 
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum OnOffArg {
+    On,
+    Off,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum SideArg {
+    /// Only the near side: the points the viewer sees from outside
+    Front,
+    /// Only the far side: the points seen through the surface
+    Back,
+    /// Both; the far side is drawn dimmer
+    Both,
+}
+
+/// Help of `--surface-style`: the keys with their built-in values.
+fn surface_style_help() -> String {
+    let d = SurfaceStyle::dark();
+    [
+        "Colours, sizes and opacities of the surface as KEY=VALUE items, comma-separated; repeatable. The keys are those of [surface] in quickortep.toml.".to_string(),
+        "Colours (#rrggbb or R/G/B; built-in values per theme): wire_color, neutral_color, positive_color, negative_color, mark_color.".to_string(),
+        format!(
+            "Lengths in Angstrom: wire_width={}, dot_radius={} (a dot without a value; the smallest dot), dot_max_radius={} (the dot at the value scale), dot_rim_width={} (rim in the background colour around a dot that shows a value), mark_width={}, mark_gap={}.",
+            d.wire_width, d.dot_radius, d.dot_max_radius, d.dot_rim_width, d.mark_width, d.mark_gap
+        ),
+        format!("Lower limits in px: wire_min_width_px={}, dot_min_radius_px={}.", d.wire_min_width_px, d.dot_min_radius_px),
+        format!(
+            "Opacities 0-1: wire_opacity={}, dot_opacity={}, back_opacity={} (factor for the far side), fade_floor={} (factor at fade value 0).",
+            d.wire_opacity, d.dot_opacity, d.back_opacity, d.fade_floor
+        ),
+        format!(
+            "neutral_below={} (fraction of the value scale below which a dot is neutral), wire_cutoff={} (sticks longer than this many times the median stick of their sphere are left out), zoom_limit={} (px per Angstrom: in a picture drawn at a larger scale the sticks and dots keep the pixel sizes of this scale) [default: none]",
+            d.neutral_below, d.wire_cutoff, d.zoom_limit
+        ),
+    ]
+    .join(" ")
+}
+
 #[derive(Args, Debug)]
 #[command(after_help = RENDER_EXAMPLES)]
 struct RenderArgs {
@@ -195,6 +245,10 @@ struct RenderArgs {
     /// Padding around the content, in px (SVG units), 0-5000
     #[arg(long, value_name = "PX", default_value_t = 16.0, allow_negative_numbers = true, help_heading = "Canvas and scale")]
     pad: f64,
+
+    /// A detail: put the centroid of these atoms at the centre of the --size canvas (what does not fit is cut off); zoom in with --scale [default: the drawing is centred]
+    #[arg(long, visible_alias = "centre-atoms", value_name = "LIST", requires = "size", help_heading = "Canvas and scale")]
+    center_atoms: Option<AtomList>,
 
     // ── Orientation ──
     /// Base view of the reference structure
@@ -282,6 +336,42 @@ struct RenderArgs {
     /// 3D effects on atoms
     #[arg(long, value_enum, value_name = "MODE", default_value_t = EffectsArg::Off, help_heading = "Style")]
     effects: EffectsArg,
+
+    // ── Surface ──
+    /// Draw a surface given as a cloud of points (e.g. a PCM cavity) over the molecule: thin sticks between neighbouring points and a dot on each point, in depth order with the atoms. FILE is text with a header line of column names and one row per point, separated by tabs or blanks; it needs the columns x y z, in Angstrom, in the coordinate frame of the structure file. @N gives the file to input N (@1,3 for several; without @: every input); one file per input, repeatable [default: no surface]
+    #[arg(long, value_name = "FILE[@N]", help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface: Vec<String>,
+
+    /// Column naming the sphere a point lies on; sticks join neighbours on the same sphere. With the column 'atom' (1-based atom numbers) the sphere's centre is that atom; with another column it is fitted to the points; 'none': no spheres, neighbours are found by distance [default: atom, else sphere, else none]
+    #[arg(long, value_name = "COLUMN", help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_group: Option<String>,
+
+    /// Draw the sticks between neighbouring points (off: dots only)
+    #[arg(long, value_enum, value_name = "on|off", default_value_t = OnOffArg::On, help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_wire: OnOffArg,
+
+    /// Column shown by the dots: a dot's area is proportional to |value| and its colour gives the sign (neutral below 2% of the value scale) [default: small neutral dots]
+    #[arg(long, value_name = "COLUMN", help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_value: Option<String>,
+
+    /// The |value| drawn as the largest dot; larger values get the same dot [default: the largest |value| over all surfaces of the call, so they share one scale; reported as surface_value_scale]
+    #[arg(long, value_name = "V", allow_negative_numbers = true, help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_value_max: Option<f64>,
+
+    /// Column with values from 0 to 1 (e.g. a switching weight): points with a low value, and the sticks at them, are drawn fainter [default: no fading]
+    #[arg(long, value_name = "COLUMN", help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_fade: Option<String>,
+
+    /// Ring around these points: numbers from the file's 'point' column (1-based rows if it has none), ranges allowed, e.g. 509,1380 or 12-15@2; @N for input N only; repeatable [default: none]
+    #[arg(long, value_name = "LIST[@N]", help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_mark: Vec<PointList>,
+
+    /// Which side of the surface is drawn. A point is on the front (near side) when the viewer sees it from outside: its line of sight does not run through the inside of a sphere of the surface
+    #[arg(long, value_enum, value_name = "SIDE", default_value_t = SideArg::Both, help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_side: SideArg,
+
+    #[arg(long, value_name = "KEY=VALUE,...", help = surface_style_help(), help_heading = "Surface (a cloud of points drawn over the molecule)")]
+    surface_style: Vec<StyleItems>,
 }
 
 #[derive(Args, Debug)]
@@ -385,6 +475,7 @@ fn to_request(a: &RenderArgs) -> Result<RenderRequest, HeadlessError> {
         },
         scale: a.scale,
         pad: a.pad,
+        center_atoms: a.center_atoms.clone(),
         view,
         rotations: flatten(&a.rotate, |r: &RotationList| &r.0),
         reference: a.reference,
@@ -426,6 +517,26 @@ fn to_request(a: &RenderArgs) -> Result<RenderRequest, HeadlessError> {
             EffectsArg::Highlights => Effects3DMode::Highlights,
             EffectsArg::Shadows => Effects3DMode::Shadows,
             EffectsArg::Both => Effects3DMode::Both,
+        },
+        surface: SurfaceOptions {
+            files: a
+                .surface
+                .iter()
+                .map(|s| split_surface(s))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| HeadlessError::usage(format!("--surface {}", e)))?,
+            group: a.surface_group.clone(),
+            wire: a.surface_wire == OnOffArg::On,
+            value: a.surface_value.clone(),
+            value_max: a.surface_value_max,
+            fade: a.surface_fade.clone(),
+            marks: a.surface_mark.clone(),
+            side: match a.surface_side {
+                SideArg::Front => SurfaceSide::Front,
+                SideArg::Back => SurfaceSide::Back,
+                SideArg::Both => SurfaceSide::Both,
+            },
+            style: flatten(&a.surface_style, |l: &StyleItems| &l.0),
         },
     })
 }
@@ -570,6 +681,51 @@ mod tests {
         let e = parse(&["q", "render", "a.xyz", "-o", "a.svg", "--bond", "3-7:double"]).unwrap_err();
         assert_eq!(e.exit_code(), 2);
         assert!(e.to_string().contains("unknown bond kind"), "{}", e);
+    }
+
+    #[test]
+    fn surface_flags() {
+        let r = parse(&["q", "render", "a.xyz", "-o", "a.svg"]).unwrap();
+        assert_eq!(r.surface, SurfaceOptions::default());
+        assert_eq!(r.center_atoms, None);
+        let r = parse(&[
+            "q", "render", "a.xyz", "b.xyz", "-o", "{n}.svg", "--surface", "pa.tsv@1", "--surface", "pb.tsv@2",
+            "--surface-value", "q_tot", "--surface-value-max", "0.2", "--surface-fade", "switch", "--surface-group",
+            "sphere", "--surface-wire", "off", "--surface-side", "front", "--surface-mark", "509,1380@1",
+            "--surface-mark", "7", "--surface-style", "wire_opacity=0.3,mark-color=#ff0000", "--surface-style",
+            "dot_radius=0.05", "--size", "400x300", "--scale", "120", "--center-atoms", "1,8-9",
+        ])
+        .unwrap();
+        let s = &r.surface;
+        assert_eq!(s.files.len(), 2);
+        assert_eq!((s.files[0].path.as_str(), s.files[0].inputs.clone()), ("pa.tsv", Some(vec![1])));
+        assert_eq!((s.files[1].path.as_str(), s.files[1].inputs.clone()), ("pb.tsv", Some(vec![2])));
+        assert_eq!(s.value.as_deref(), Some("q_tot"));
+        assert_eq!(s.value_max, Some(0.2));
+        assert_eq!(s.fade.as_deref(), Some("switch"));
+        assert_eq!(s.group.as_deref(), Some("sphere"));
+        assert!(!s.wire);
+        assert_eq!(s.side, SurfaceSide::Front);
+        assert_eq!(s.marks.len(), 2);
+        assert_eq!(s.marks[0].inputs, Some(vec![1]));
+        assert_eq!(
+            s.style,
+            vec![
+                ("wire_opacity".to_string(), "0.3".to_string()),
+                ("mark_color".to_string(), "#ff0000".to_string()),
+                ("dot_radius".to_string(), "0.05".to_string())
+            ]
+        );
+        assert_eq!(r.center_atoms.as_ref().unwrap().atoms(20), vec![1, 8, 9]);
+        // the British spelling works too
+        let r = parse(&["q", "render", "a.xyz", "-o", "a.svg", "--size", "64x64", "--centre-atoms", "2"]).unwrap();
+        assert_eq!(r.center_atoms.as_ref().unwrap().atoms(5), vec![2]);
+        // --center-atoms needs --size; bad values are usage errors
+        assert!(parse(&["q", "render", "a.xyz", "-o", "a.svg", "--center-atoms", "1"]).is_err());
+        assert!(parse(&["q", "render", "a.xyz", "-o", "a.svg", "--surface", "p.tsv", "--surface-side", "left"]).is_err());
+        assert!(parse(&["q", "render", "a.xyz", "-o", "a.svg", "--surface", "p.tsv", "--surface-wire", "maybe"]).is_err());
+        assert!(parse(&["q", "render", "a.xyz", "-o", "a.svg", "--surface", "p.tsv", "--surface-mark", "x"]).is_err());
+        assert!(parse(&["q", "render", "a.xyz", "-o", "a.svg", "--surface", "p.tsv", "--surface-style", "wire"]).is_err());
     }
 
     #[test]

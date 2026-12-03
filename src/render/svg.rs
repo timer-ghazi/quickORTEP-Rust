@@ -40,6 +40,16 @@ fn hex(c: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
+/// ` name="0.45"` for a translucent element; nothing when it is opaque.
+fn opacity_attr(name: &str, opacity: f64) -> String {
+    let o = if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 1.0 };
+    if o >= 0.995 {
+        String::new()
+    } else {
+        format!(" {}=\"{:.2}\"", name, o)
+    }
+}
+
 impl Canvas for SvgCanvas {
     fn draw_filled_circle(&mut self, cx: f64, cy: f64, radius: f64, color: Color) {
         self.elements.push(format!(
@@ -112,6 +122,27 @@ impl Canvas for SvgCanvas {
         (text.len() as f64 * font_size * 0.6, font_size)
     }
 
+    fn draw_line_alpha(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, thickness: f64, color: Color, opacity: f64) {
+        self.elements.push(format!(
+            "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{:.2}\"{}/>",
+            x1, y1, x2, y2, hex(color), thickness, opacity_attr("stroke-opacity", opacity)
+        ));
+    }
+
+    fn draw_filled_circle_alpha(&mut self, cx: f64, cy: f64, radius: f64, color: Color, opacity: f64) {
+        self.elements.push(format!(
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\"{}/>",
+            cx, cy, radius, hex(color), opacity_attr("fill-opacity", opacity)
+        ));
+    }
+
+    fn draw_circle_border_alpha(&mut self, cx: f64, cy: f64, radius: f64, color: Color, thickness: f64, opacity: f64) {
+        self.elements.push(format!(
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"{}/>",
+            cx, cy, radius, hex(color), thickness, opacity_attr("stroke-opacity", opacity)
+        ));
+    }
+
     fn clear(&mut self, color: Color) {
         self.elements.clear();
         self.background = Some(color);
@@ -160,6 +191,22 @@ mod tests {
         assert!(svg.contains("cx=\"12.35\" cy=\"7.89\" r=\"3.14\""), "{}", svg);
         assert!(svg.contains("x1=\"0.00\" y1=\"1.00\" x2=\"2.50\" y2=\"3.33\""), "{}", svg);
         assert!(svg.contains("stroke-width=\"1.23\""), "{}", svg);
+    }
+
+    #[test]
+    fn test_translucent_primitives_carry_their_opacity() {
+        let mut c = SvgCanvas::new(100, 100);
+        c.draw_line_alpha(0.0, 0.0, 10.0, 10.0, 0.8, Color::BLACK, 0.456);
+        c.draw_filled_circle_alpha(5.0, 5.0, 2.0, Color::RED, 0.3);
+        c.draw_circle_border_alpha(5.0, 5.0, 4.0, Color::BLUE, 1.5, 0.25);
+        c.draw_filled_circle_alpha(5.0, 5.0, 2.0, Color::GREEN, 1.0);
+        let svg = c.to_svg_string();
+        assert!(svg.contains("stroke-width=\"0.80\" stroke-opacity=\"0.46\"/>"), "{}", svg);
+        assert!(!svg.contains("stroke-opacity=\"0.46\" stroke-linecap"), "translucent lines have flat ends");
+        assert!(svg.contains("fill=\"#ff0000\" fill-opacity=\"0.30\"/>"), "{}", svg);
+        assert!(svg.contains("stroke=\"#0000ff\" stroke-width=\"1.50\" stroke-opacity=\"0.25\"/>"), "{}", svg);
+        // opaque: no opacity attribute at all
+        assert!(svg.contains("fill=\"#00ff00\"/>"), "{}", svg);
     }
 
     #[test]

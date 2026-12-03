@@ -148,6 +148,56 @@ quickortep render irc.xyz@first irc.xyz@max irc.xyz@last --ref 2 \
   proportional to its `canvas` width.
 - Figures from separate calls can share a scale with `--scale S`.
 
+## A surface of points over the molecule (PCM cavity)
+
+When the user has a surface as a table of points (the tesserae of a PCM
+cavity, with charges or other per-point values) and wants to see it on the
+structure, add `--surface`. It draws a wireframe cage (thin sticks between
+neighbouring points) with a dot on every point, in depth order with the
+atoms: the near side over the molecule, the far side dimmer behind it. (If
+`quickortep render --help` lists no `--surface`, the installed binary is
+older than this feature: rebuild it.)
+
+```bash
+quickortep render a/frame.xyz b/frame.xyz --ref 1 \
+    --surface a/points.tsv@1 --surface b/points.tsv@2 \
+    --surface-value q_tot --surface-fade switch \
+    --plane 8,1,9 --rotate z:49 --theme scifi --transparent \
+    -o 'fig/cavity_{n}.svg' -o 'fig/cavity_{n}.png' --meta 'fig/cavity_{n}.json'
+```
+
+- **The file**: text with a header line and one row per point, tab- or
+  blank-separated, with columns `x y z` in Angstrom **in the coordinate
+  frame of the structure file** (the same frame, not merely the same
+  geometry: a program may print its surface points in another orientation
+  than the input). Other columns are picked by name. Read the warnings: "not
+  on a sphere about it" means the points and the structure are in different
+  frames.
+- `FILE@N` gives a file to input N; without `@N` it goes to every input. The
+  points follow their structure through the view and the superposition.
+- `--surface-value COLUMN`: dot area is proportional to \|value\|, colour
+  gives the sign (magenta/green on dark themes, neutral below 2 % of the
+  scale). All surfaces of one call share one scale, so panels are comparable;
+  the summary reports it as `surface_value_scale`. For pictures from separate
+  calls pass that number as `--surface-value-max`.
+- `--surface-fade COLUMN` (values 0 to 1, e.g. Gaussian's switching weight):
+  points with a low value and their sticks are fainter.
+- `--surface-group COLUMN`: which sphere a point is on (default `atom`, then
+  `sphere`); sticks join neighbours on the same sphere, and the openings
+  between intersecting spheres stay open. `--surface-wire off`: dots only.
+- `--surface-side front` drops the far side; `--surface-mark 509,1380`
+  puts a ring around points (numbers from the `point` column).
+- **A detail**: `--center-atoms 1,8,9 --size 800x600 --scale 160` puts those
+  atoms' centroid at the canvas centre and cuts off the rest. Above 50 px per
+  Angstrom the dots and sticks keep their pixel size, so points that almost
+  coincide separate in the detail; in the overview their dots overlap.
+- Choose the view so that the region of interest is on the near side (a
+  point's `side` is in `--meta`); look at the PNG as always.
+- Colours, widths and opacities: `--surface-style wire_opacity=0.4,dot_max_radius=0.3`
+  (keys in `render --help`), or `[surface]` in `quickortep.toml`.
+- `--meta` lists every drawn point (`point`, `group`, pixel `x`, `y`, `r`,
+  `depth`, `value`, `side`) for annotating; the picture itself has no text.
+
 ## Size and resolution
 
 Sizes are in SVG units (CSS px). Default: fitted into 800x800 and cropped to
@@ -179,8 +229,9 @@ each bond its end points, `mid` point, `kind` and `length_angstrom`.
 
 stdout is one JSON object: `scale_px_per_angstrom` and `warnings` at the top
 level; per render `frame`, `atoms_drawn`, bond counts by kind, `canvas`,
-output paths, `view_matrix`, `aligned_to`, `align_rmsd_angstrom`. Read the
-warnings. Exit status 0 = written, 2 = bad arguments (the message says what is
+output paths, `view_matrix`, `aligned_to`, `align_rmsd_angstrom`; with a
+surface also `surface_value_scale` and per render `surface` (points and
+sticks drawn, the value range). Read the warnings. Exit status 0 = written, 2 = bad arguments (the message says what is
 accepted), 1 = other failure. Keep the command line next to the figure
 (speaker notes, caption source, a comment), so it can be regenerated.
 

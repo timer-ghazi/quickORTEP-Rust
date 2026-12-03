@@ -1,8 +1,9 @@
 //! Parsers for the small argument syntaxes of `quickortep render` / `info`:
 //! frame specs (`12`, `first`, `last`, `min`, `max`), `file@SPEC` inputs,
 //! atom lists (`1,4-7,12`), bonds (`I-J[:KIND]`), rotations (`x:30,y:-15`),
-//! sizes (`WxH`), view matrices and output path templates (`{n}`, `{name}`,
-//! `{frame}`).
+//! sizes (`WxH`), view matrices, output path templates (`{n}`, `{name}`,
+//! `{frame}`), and the surface options (`FILE[@N]`, point lists, `KEY=VALUE`
+//! style items, colours).
 //!
 //! Every parser returns `Err(String)` with a message that says what was
 //! wrong and what would be accepted. All atom and frame numbers are 1-based.
@@ -71,6 +72,173 @@ pub fn split_input(arg: &str) -> Result<InputSpec, String> {
         Err(e) if Path::new(path).is_file() => Err(format!("'{}': {}", arg, e)),
         Err(_) => Ok(whole),
     }
+}
+
+/// `@N[,M...]` after a file or a list: 1-based input positions.
+fn parse_input_positions(s: &str) -> Result<Vec<usize>, String> {
+    if s.trim().is_empty() {
+        return Err("nothing after @ (expected @N or @N,M,... with 1-based input positions)".into());
+    }
+    let mut out = Vec::new();
+    for tok in s.split(',') {
+        match tok.trim().parse::<usize>() {
+            Ok(0) => return Err("input positions after @ are 1-based; got 0".into()),
+            Ok(n) => {
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+            Err(_) => {
+                return Err(format!(
+                    "'{}' after @ is not an input position (expected @N or @N,M,... with 1-based input positions)",
+                    tok.trim()
+                ))
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A `--surface FILE[@N]` argument: a points file for input N (`@1,3` for
+/// several), or for every input without `@`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SurfaceFileSpec {
+    pub path: String,
+    /// 1-based positions of the inputs it belongs to; `None`: every input.
+    pub inputs: Option<Vec<usize>>,
+}
+
+impl SurfaceFileSpec {
+    pub fn applies_to(&self, position: usize) -> bool {
+        self.inputs.as_ref().is_none_or(|l| l.contains(&position))
+    }
+}
+
+/// Split `FILE@N` at the last `@`, by the rule of `split_input`: an argument
+/// that names an existing file as a whole is the path; otherwise a suffix
+/// that is a list of input positions is taken off; a suffix that is not is
+/// an error if the part before `@` is an existing file, and part of the path
+/// otherwise.
+pub fn split_surface(arg: &str) -> Result<SurfaceFileSpec, String> {
+    let whole = SurfaceFileSpec { path: arg.to_string(), inputs: None };
+    if arg.trim().is_empty() {
+        return Err("empty surface file name".into());
+    }
+    let Some(pos) = arg.rfind('@') else { return Ok(whole) };
+    let (path, suffix) = (&arg[..pos], &arg[pos + 1..]);
+    if path.is_empty() || Path::new(arg).exists() {
+        return Ok(whole);
+    }
+    match parse_input_positions(suffix) {
+        Ok(inputs) => Ok(SurfaceFileSpec { path: path.to_string(), inputs: Some(inputs) }),
+        Err(e) if Path::new(path).is_file() => Err(format!("'{}': {}", arg, e)),
+        Err(_) => Ok(whole),
+    }
+}
+
+const POINT_LIST_HINT: &str =
+    "expected comma-separated point numbers and ranges, optionally @N for input N, e.g. 509,1380 or 12-15@2";
+
+/// A `--surface-mark LIST[@N]` argument: point numbers (the file's `point`
+/// column, or 1-based rows) and ranges, for input N or for every input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointList {
+    /// Inclusive ranges; a single number is a range of one.
+    pub ranges: Vec<(u64, u64)>,
+    /// 1-based positions of the inputs it applies to; `None`: every input.
+    pub inputs: Option<Vec<usize>>,
+}
+
+impl PointList {
+    pub fn applies_to(&self, position: usize) -> bool {
+        self.inputs.as_ref().is_none_or(|l| l.contains(&position))
+    }
+}
+
+impl std::str::FromStr for PointList {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let (body, inputs) = match s.rsplit_once('@') {
+            Some((b, n)) => (b, Some(parse_input_positions(n).map_err(|e| format!("'{}': {}", s, e))?)),
+            None => (s, None),
+        };
+        if body.trim().is_empty() {
+            return Err(format!("empty point list: {}", POINT_LIST_HINT));
+        }
+        let number = |tok: &str| -> Result<u64, String> {
+            tok.trim()
+                .parse::<u64>()
+                .map_err(|_| format!("'{}' is not a point number ({})", tok.trim(), POINT_LIST_HINT))
+        };
+        let mut ranges = Vec::new();
+        for tok in body.split(',') {
+            let tok = tok.trim();
+            if tok.is_empty() {
+                return Err(format!("empty item in point list '{}': {}", s, POINT_LIST_HINT));
+            }
+            let (a, b) = match tok.split_once('-') {
+                Some((a, b)) => (number(a)?, number(b)?),
+                None => {
+                    let n = number(tok)?;
+                    (n, n)
+                }
+            };
+            if a > b {
+                return Err(format!("range {}-{} is reversed; write {}-{}", a, b, b, a));
+            }
+            ranges.push((a, b));
+        }
+        Ok(PointList { ranges, inputs })
+    }
+}
+
+/// A `--surface-style KEY=VALUE[,KEY=VALUE...]` argument, unchecked: the keys
+/// and values are interpreted by `headless::surface::apply_style`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleItems(pub Vec<(String, String)>);
+
+impl std::str::FromStr for StyleItems {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        const HINT: &str = "expected KEY=VALUE items separated by commas, e.g. wire_opacity=0.4,positive_color=#ff40d0";
+        if s.trim().is_empty() {
+            return Err(format!("empty style: {}", HINT));
+        }
+        let mut out = Vec::new();
+        for tok in s.split(',') {
+            let (k, v) = tok.split_once('=').ok_or_else(|| format!("'{}' is not KEY=VALUE ({})", tok.trim(), HINT))?;
+            let (k, v) = (k.trim(), v.trim());
+            if k.is_empty() || v.is_empty() {
+                return Err(format!("'{}' is not KEY=VALUE ({})", tok.trim(), HINT));
+            }
+            // dashes are accepted for the underscores of the config keys
+            out.push((k.replace('-', "_").to_ascii_lowercase(), v.to_string()));
+        }
+        Ok(StyleItems(out))
+    }
+}
+
+/// A colour on the command line: `#rrggbb`, `rrggbb`, or `R/G/B` (0-255).
+pub fn parse_color(s: &str) -> Result<crate::render::color::Color, String> {
+    use crate::render::color::Color;
+    let t = s.trim();
+    let err = || format!("'{}' is not a colour (expected #rrggbb or R/G/B with 0-255, e.g. #ff40d0 or 255/64/208)", s);
+    if t.contains('/') {
+        let parts: Vec<&str> = t.split('/').collect();
+        if parts.len() != 3 {
+            return Err(err());
+        }
+        let mut rgb = [0u8; 3];
+        for (k, part) in parts.iter().enumerate() {
+            rgb[k] = part.trim().parse::<u8>().map_err(|_| err())?;
+        }
+        return Ok(Color::from_rgb(rgb));
+    }
+    let hex = t.strip_prefix('#').unwrap_or(t);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(err());
+    }
+    Color::from_hex(hex).ok_or_else(err)
 }
 
 const ATOM_LIST_HINT: &str = "expected comma-separated 1-based atom numbers and ranges, e.g. 1,4-7,12";
@@ -631,6 +799,61 @@ mod tests {
         assert!(e.contains("1-based"), "{}", e);
         let e = split_input(&format!("{}@middle", file)).unwrap_err();
         assert!(e.contains("first, last, min, max"), "{}", e);
+    }
+
+    #[test]
+    fn surface_file_with_and_without_inputs() {
+        assert_eq!(split_surface("points.tsv"), Ok(SurfaceFileSpec { path: "points.tsv".into(), inputs: None }));
+        assert_eq!(
+            split_surface("run/points.tsv@2"),
+            Ok(SurfaceFileSpec { path: "run/points.tsv".into(), inputs: Some(vec![2]) })
+        );
+        assert_eq!(split_surface("p.tsv@1,3").unwrap().inputs, Some(vec![1, 3]));
+        let s = split_surface("p.tsv@1,3").unwrap();
+        assert!(s.applies_to(3) && !s.applies_to(2));
+        assert!(split_surface("p.tsv").unwrap().applies_to(7));
+        // '@' not followed by input positions: part of the file name
+        assert_eq!(split_surface("a@b.tsv").unwrap().path, "a@b.tsv");
+        assert!(split_surface("").is_err());
+        // a bad suffix on a file that exists is an error
+        let file = format!("{}/test_data/water.xyz", env!("CARGO_MANIFEST_DIR"));
+        assert!(split_surface(&format!("{}@0", file)).unwrap_err().contains("1-based"));
+        assert!(split_surface(&format!("{}@x", file)).unwrap_err().contains("not an input position"));
+    }
+
+    #[test]
+    fn point_lists() {
+        let l: PointList = "509,1380,469".parse().unwrap();
+        assert_eq!(l, PointList { ranges: vec![(509, 509), (1380, 1380), (469, 469)], inputs: None });
+        let l: PointList = "12-15, 20@2".parse().unwrap();
+        assert_eq!(l, PointList { ranges: vec![(12, 15), (20, 20)], inputs: Some(vec![2]) });
+        assert!(l.applies_to(2) && !l.applies_to(1));
+        assert_eq!("7@1,2".parse::<PointList>().unwrap().inputs, Some(vec![1, 2]));
+        assert!("".parse::<PointList>().unwrap_err().contains("empty point list"));
+        assert!("5-2".parse::<PointList>().unwrap_err().contains("write 2-5"));
+        assert!("a".parse::<PointList>().unwrap_err().contains("not a point number"));
+        assert!("1,,2".parse::<PointList>().unwrap_err().contains("empty item"));
+        assert!("3@0".parse::<PointList>().unwrap_err().contains("1-based"));
+        assert!("3@".parse::<PointList>().unwrap_err().contains("nothing after @"));
+    }
+
+    #[test]
+    fn style_items_and_colours() {
+        let s: StyleItems = "wire_opacity=0.4, positive-color=#FF40D0".parse().unwrap();
+        assert_eq!(
+            s.0,
+            vec![("wire_opacity".to_string(), "0.4".to_string()), ("positive_color".to_string(), "#FF40D0".to_string())]
+        );
+        assert!("wire_opacity".parse::<StyleItems>().unwrap_err().contains("KEY=VALUE"));
+        assert!("=3".parse::<StyleItems>().is_err());
+        assert!("".parse::<StyleItems>().is_err());
+        use crate::render::color::Color;
+        assert_eq!(parse_color("#ff40d0"), Ok(Color::new(255, 64, 208)));
+        assert_eq!(parse_color("FF40D0"), Ok(Color::new(255, 64, 208)));
+        assert_eq!(parse_color("255/64/208"), Ok(Color::new(255, 64, 208)));
+        for bad in ["red", "#ff40d", "#gg0000", "256/0/0", "1/2", "1/2/3/4", "+f40d00"] {
+            assert!(parse_color(bad).unwrap_err().contains("#rrggbb"), "{}", bad);
+        }
     }
 
     #[test]

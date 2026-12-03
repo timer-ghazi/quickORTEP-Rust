@@ -1,4 +1,5 @@
 use super::color::Color;
+use super::surface::SurfaceStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeName {
@@ -124,6 +125,9 @@ pub struct RenderConfig {
     pub animation_tick_rate: u32,
     pub animation_default_speed: f64,
     pub animation_mode_amplitude: f64,
+
+    // Surface point clouds (headless `--surface`); the colours follow the theme
+    pub surface: SurfaceStyle,
 }
 
 /// Label box on white-background themes (their label text is black).
@@ -182,6 +186,7 @@ impl RenderConfig {
             animation_tick_rate: 30,
             animation_default_speed: 1.0,
             animation_mode_amplitude: 0.5,
+            surface: SurfaceStyle::dark(),
         }
     }
 
@@ -202,6 +207,7 @@ impl RenderConfig {
             grid_major_color: Color::new(200, 200, 200),
             grid_minor_color: Color::new(220, 220, 220),
             label_bg_color: LIGHT_LABEL_BG,
+            surface: SurfaceStyle::light(),
             ..Self::scifi()
         }
     }
@@ -265,6 +271,7 @@ impl RenderConfig {
             grid_major_color: Color::new(220, 220, 220),
             grid_minor_color: Color::new(235, 235, 235),
             label_bg_color: LIGHT_LABEL_BG,
+            surface: SurfaceStyle::light(),
             ..Self::scifi()
         }
     }
@@ -294,6 +301,7 @@ impl RenderConfig {
         self.grid_major_color = next.grid_major_color;
         self.grid_minor_color = next.grid_minor_color;
         self.label_bg_color = next.label_bg_color;
+        self.surface.set_theme_colors(&next.surface);
     }
 }
 
@@ -449,6 +457,28 @@ mod tests {
             let contrast = (c.hud_color.luminance() - c.label_bg_color.luminance()).abs();
             assert!(contrast > 100.0, "{:?}: label text and box too close", c.theme_name);
         }
+    }
+
+    #[test]
+    fn test_surface_colours_follow_the_theme_and_stay_off_the_bonds() {
+        for c in [RenderConfig::scifi(), RenderConfig::light(), RenderConfig::dark(),
+                  RenderConfig::matrix(), RenderConfig::print()] {
+            let expected = if c.background.luminance() < 128.0 { SurfaceStyle::dark() } else { SurfaceStyle::light() };
+            assert_eq!(c.surface, expected, "{:?}", c.theme_name);
+            let s = &c.surface;
+            for colour in [s.wire_color, s.neutral_color, s.positive_color, s.negative_color, s.mark_color] {
+                assert_ne!(colour, c.covalent_bond_color, "{:?}", c.theme_name);
+                assert_ne!(colour, c.background, "{:?}", c.theme_name);
+            }
+            // the wire is seen against the background
+            assert!((s.wire_color.luminance() - c.background.luminance()).abs() > 60.0, "{:?}", c.theme_name);
+        }
+        // cycling themes takes the colours along and keeps the sizes
+        let mut c = RenderConfig::scifi();
+        c.surface.wire_width = 0.5;
+        c.cycle_theme();
+        assert_eq!(c.surface.wire_color, SurfaceStyle::light().wire_color);
+        assert_eq!(c.surface.wire_width, 0.5);
     }
 
     #[test]

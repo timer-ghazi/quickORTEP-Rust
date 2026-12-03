@@ -10,7 +10,9 @@ headless commands never connect to X11.
 
 Text marked **[impl]** was added or changed while implementing version 0.2.0,
 so that this document and the program agree; the section "Changes made during
-implementation" at the end lists every such point.
+implementation" at the end lists every such point. Text marked **[surface]**
+belongs to the point-cloud surfaces (`--surface`) and the detail view
+(`--center-atoms`), added afterwards.
 
 ## Principles
 
@@ -31,8 +33,8 @@ implementation" at the end lists every such point.
    each other, and arguments that do not fit the input: an atom or frame number
    out of range, `min`/`max` on a file without energies, `--mode` on a frame
    without frequency data, an unsupported file type, two outputs that are the
-   same file, an output that is a file the run reads (an input or the config
-   file), a value outside its accepted range, a drawing that would exceed
+   same file, an output that is a file the run reads (an input, a surface
+   file or the config file), a value outside its accepted range, a drawing that would exceed
    20000 px, a normal mode with no arrow long enough to draw. Exit status 1
    means an input cannot be read or parsed (also: a non-finite coordinate in
    the drawn frame, a normal mode whose displacements are all zero or whose
@@ -129,12 +131,14 @@ All inputs of one call are drawn at **one scale** (pixels per Angstrom).
 | `--size WxH` | Exact canvas for every output; content is centred, the scale is the largest at which every structure fits **[impl]** with `--pad` on every side. Each side 16 to 20000 px. |
 | `--scale S` | Fix the scale to `S` px/Angstrom instead of computing it (use it to keep separately rendered figures on one scale). With `--size`, content that overflows produces a warning. **[impl]** Without `--size`, each canvas is cropped to its content plus padding at that scale. `S` must be greater than 0 and at most 10000. **[impl, added]** In any mode, a drawing whose canvas would exceed 20000 px in either dimension (content plus padding) is a usage error. |
 | `--pad PX` | Padding around the content (default 16). **[impl]** 0 to 5000. |
+| `--center-atoms LIST` | **[surface]** A detail: the centroid of the listed atoms (hidden or not), as it lies in the picture after the view is applied, is put at the centre of the `--size` canvas, and what does not fit is cut off without a warning. Needs `--size`; zoom in with `--scale` (without it the scale is the one at which the whole drawing fits). With several inputs each canvas is centred on its own atoms. `--centre-atoms` is accepted too. |
 
 Sizes are in SVG user units (CSS pixels). Line widths follow the viewer's
 rules at the chosen scale, so a figure looks like the viewer at that zoom.
 
 **[impl]** The content is everything that is drawn: atoms with their outlines,
-bonds with their round caps, arrows, shadows, selection rings and labels. It is
+bonds with their round caps, arrows, shadows, selection rings and labels,
+**[surface]** and the sticks, dots and mark rings of a surface. It is
 measured by drawing the figure on a measuring canvas with the same code that
 draws the SVG (a label counts as its drawn box). SVG coordinates, radii and
 stroke widths are written with 2 decimals, as in the layout JSON. A tight canvas is the content plus `PX` on every side, rounded
@@ -239,16 +243,154 @@ Bond detection and the non-covalent rules are the viewer's
 | `--effects off\|highlights\|shadows\|both` | 3D effects (default `off`). |
 
 Config handling: geometry and sizes (atoms, bonds, vectors, labels, fog
-density, shadows, highlights) always come from the config file when one is
-found. Its `[theme]` table (base theme and colour overrides) is used **only**
-with `--theme config`; with any named theme the colours are that theme's
-built-in ones. The summary reports which config file was used.
+density, shadows, highlights, **[surface]** and the sizes and opacities of
+`[surface]`) always come from the config file when one is found. Its colours
+(the `[theme]` table with base theme and colour overrides, **[surface]** and
+the colours of `[surface]`) are used **only** with `--theme config`; with any
+named theme the colours are that theme's built-in ones. The summary reports
+which config file was used.
 
 **[impl]** Every number in the config file must be finite, and
 `[bonds.covalent] segment_length` must be at least 0.01 Angstrom (bonds are
 drawn as segments of that length); otherwise the run stops with exit 1 and a
 message naming the key. With `--theme config`, an unknown `[theme] base`
 falls back to `scifi`, as in the viewer, with a warning in the summary.
+
+### Surface (a cloud of points over the molecule)
+
+**[surface]** A surface given as points, for instance the cavity of a PCM
+calculation with one point per surface element, is drawn over the molecule as
+a wireframe: a thin stick between neighbouring points and a dot on every
+point. The area and the colour of a dot can show a value of its point (for
+instance its polarization charge). The molecule itself is drawn exactly as
+without the surface.
+
+| Flag | Meaning |
+|------|---------|
+| `--surface FILE[@N]` | The points file of input N (`@1,3`: of inputs 1 and 3); without `@N`, of every input. Repeatable; an input gets at most one file, and a file given with `@N` goes before the one given for every input. `@` is split off by the rule for inputs: an argument that names an existing file as a whole is a file name. |
+| `--surface-group COLUMN` | The column that says on which sphere a point lies; sticks are drawn between neighbours on the same sphere. Default: the column `atom` if the file has one, else `sphere`, else none. `none` (when no column has that name) asks for no groups. See "The wireframe". |
+| `--surface-wire on\|off` | Draw the sticks (default `on`). `off`: dots only. |
+| `--surface-value COLUMN` | The column the dots show: a dot's area is proportional to \|value\|, its colour gives the sign. Without it every dot is small and neutral. |
+| `--surface-value-max V` | The \|value\| drawn as the largest dot (`V` > 0). Default: the largest \|value\| over all surface files of the call, so the pictures of one call share one scale. The scale used is reported as `surface_value_scale`; pass it here to give a later call the same scale. A point above `V` gets the largest dot, and the summary carries a warning with their number. |
+| `--surface-fade COLUMN` | A column with values from 0 to 1 (for instance the weight of a point after switching): a point with a low value, and the sticks at it, are drawn fainter. Values outside 0 to 1 are taken as 0 or 1, with a warning. |
+| `--surface-mark LIST[@N]` | A ring in the theme's mark colour around the listed points. The numbers are those of the file's `point` column, or 1-based rows if it has none; ranges as in atom lists (`509,1380`, `12-15`). `@N` applies the list to input N only. Repeatable. A number that is not a point of the file is a usage error; a marked point on a side that `--surface-side` leaves out gives a warning. |
+| `--surface-side front\|back\|both` | Which side of the surface is drawn (default `both`, the far side dimmer). See "Near side and far side". |
+| `--surface-style KEY=VALUE,...` | Colours, sizes and opacities, by the keys of `[surface]` in the config file (below). Repeatable; a flag goes before the file. Dashes may be written for the underscores. An unknown key or a value outside its range is a usage error. |
+
+**The points file.** Text with a header line of column names and one row per
+point. Fields are separated by tabs if the header has a tab (an empty field
+then keeps its place), else by commas if it has one, else by blanks. Empty
+lines and lines starting with `#` are skipped, except that a `#` line directly
+before the first row is the header when that row holds only numbers
+(`# x y z`). The columns `x`, `y`, `z` are required (an exact name is looked
+for first, then one that differs only in case): coordinates in Angstrom **in
+the coordinate frame of the structure file**. A column `point` holds the
+points' numbers (whole numbers); all other columns are used only when an
+option names them. Every row needs as many fields as the header, and the
+numbers that are used must be finite; otherwise the run stops (exit 1) with
+the line number. A column that an option names but the file does not have is
+a usage error that lists the file's columns.
+
+**The view.** The points go through the transformation of their structure's
+atoms, `camera = M * (r - centre)` with the same `M` and the same `centre`
+(the centroid of the atoms): the automatic view, `--plane`, `--rotate`,
+`--view-matrix`, and the superposition on the reference structure. A point is
+therefore drawn exactly where an atom at its coordinates would be drawn. The
+surface counts as content when the picture is fitted to the canvas. When the
+group column is `atom` and the points of an atom are not on a sphere about it
+(their distances from it differ by more than 2 % of their mean), the summary
+carries a warning that the points file may be in another frame than the
+structure.
+
+**The wireframe.** With a group column, each group is meshed by itself: the
+convex hull of the unit vectors from the sphere's centre to its points, which
+is the Delaunay triangulation of the points on the sphere. A hull triangle
+whose plane does not have the centre on its inner side (it closes a patch
+smaller than a hemisphere from below) is left out, and so is every edge longer
+than `wire_cutoff` (1.6) times the median edge of that sphere: such edges span
+the openings where the sphere is buried in its neighbours, which therefore
+stay open. The centre is the atom's position when the group column is `atom`
+(its entries are then 1-based atom numbers, checked against the input), and
+the centre of the least-squares sphere through the group's points otherwise.
+The points' directions are shifted by 1e-9 in a fixed way before the hull is
+built, so that symmetric grids (four points in one plane) give the same
+triangulation on every run. A group without a hull (fewer than 4 points, all
+in one plane, or no sphere through them) and a file without a group column
+are meshed by distance instead: two points are joined when no other point
+lies in or on the ball that has them as a diameter (the Gabriel graph), and
+they are at most `wire_cutoff` times 1.25 times the median nearest-neighbour
+distance apart. The summary says which construction was used (`mesh`: `hull`,
+`distance` or `off`). Both are quadratic in the number of points of a group.
+
+**The dots.** With `--surface-value` and the value scale `V`, the radius of a
+dot is `dot_max_radius * sqrt(min(|value| / V, 1))`, but at least
+`dot_radius`: its area is proportional to \|value\| between the smallest dot
+and the largest. The colour is `positive_color` or `negative_color` by the
+sign, and `neutral_color` where \|value\| is below `neutral_below` (2 %) of
+`V`, or zero. A dot that shows a sign has a thin rim in the theme's
+background colour (`dot_rim_width`; also with `--transparent`), so that dots
+that overlap can be told apart; where points almost coincide, the nearer dot
+still covers the farther one (draw a detail, or lower `dot_max_radius`).
+Without
+`--surface-value` every dot has the radius `dot_radius` and the neutral
+colour.
+
+**Near side and far side.** A point is on the near side (`front`) when the
+viewer sees it from outside: the straight line from the point to the viewer
+does not run through the inside of any sphere of the surface for more than
+0.3 Angstrom. The back of a sphere is the far side, and so is the front of a
+sphere that stands behind another one; the margin of 0.3 Angstrom keeps
+points in a crevice, at the limb of a sphere or just inside a neighbouring
+sphere on the near side. The spheres are those of the groups (centre as for
+the wireframe, radius the mean distance of the group's points from it).
+Without any sphere (no group column, or no group with a centre), a point is
+on the near side when its direction from the centroid of all points points
+towards the viewer. A stick is on the near side when both of its points are. The far
+side is drawn with its opacity multiplied by `back_opacity` (0.35);
+`--surface-side front` or `back` draws one side only.
+
+**Depth.** A dot lies at the depth of its point, a stick at the mean depth of
+its two points, and both are sorted into the far-to-near drawing order of the
+molecule's atoms, bond segments and arrowheads. At equal depth (rounded to
+1e-6 Angstrom) the molecule's objects are drawn first, then sticks, then
+dots, then mark rings. Sticks and dots are translucent (SVG `stroke-opacity`
+and `fill-opacity`), so the molecule stays readable under the near side.
+`--fog` and `--effects` act on the molecule only.
+
+**Sizes.** The lengths of the style are in Angstrom, so the sticks and dots
+scale with the picture like atoms and bonds, up to the scale `zoom_limit`
+(50 px per Angstrom). In a picture drawn at a larger scale, such as a detail,
+they keep the pixel sizes they have at that limit, like markers: points that
+lie close together then separate instead of merging into one blot. The sticks
+have flat ends.
+
+**The style**, as `[surface]` in the config file or `--surface-style`
+(defaults in brackets; colours as `[R, G, B]` in the file and `#rrggbb` or
+`R/G/B` on the command line):
+
+| Key | Meaning |
+|-----|---------|
+| `wire_color`, `neutral_color`, `positive_color`, `negative_color`, `mark_color` | Colours of the sticks, of dots without a sign, of dots with a positive and with a negative value, and of mark rings. Built in per theme. `print`, `light`: `#5c6c96`, `#46547a`, `#d60096`, `#00963c`, `#0082e6`; `scifi`, `dark`, `matrix`: `#7e92be`, `#b0bede`, `#ff40d0`, `#8cff30`, `#ffffff`. |
+| `wire_width` [0.014], `wire_min_width_px` [0.5], `wire_opacity` [0.55] | Width of a stick in Angstrom, its lower limit in px, and its opacity. |
+| `dot_radius` [0.028], `dot_min_radius_px` [0.9] | Radius of a dot without a value, which is also the smallest dot with one, and its lower limit in px. |
+| `dot_max_radius` [0.2] | Radius of the dot whose \|value\| is the value scale. |
+| `dot_opacity` [0.92], `dot_rim_width` [0.012] | Opacity of a dot; width of the rim of a dot that shows a sign (0: no rim). |
+| `back_opacity` [0.35] | Factor on the opacity of the far side. |
+| `fade_floor` [0.18] | Factor on the opacity of a point whose fade value is 0; it rises linearly to 1 at fade value 1. A stick takes the lower fade value of its two points. |
+| `neutral_below` [0.02] | Fraction of the value scale below which a dot is neutral. |
+| `mark_width` [0.03], `mark_gap` [0.07] | Width of a mark ring (at least 1 px) and its distance from the dot. |
+| `wire_cutoff` [1.6] | Longest stick, in median sticks of its sphere (1 to 100). |
+| `zoom_limit` [50] | Scale in px per Angstrom above which the sticks, dots and rings stop growing (up to 10000, which is no limit). |
+
+Opacities and `neutral_below` run from 0 to 1, lengths from 0 to 100. In the
+config file a value outside its range stops the run (exit 1) with a message
+naming the key; the colours of `[surface]` are used only with `--theme
+config`, like those of `[theme]`.
+
+**What is written.** Surface elements that lie entirely outside the canvas
+(a detail made with `--center-atoms`) are not written to the SVG. The
+summary and the layout JSON describe the surface (below). The picture holds
+no text. A surface file is a file the run reads: no output may replace it.
 
 ## JSON summary (stdout)
 
@@ -283,6 +425,47 @@ One JSON object, pretty-printed:
   "warnings": []
 }
 ```
+
+**[surface]** With a surface, two keys are added (they are absent without
+one): `surface_value_scale` after `scale_px_per_angstrom`, only with
+`--surface-value`, and `surface` at the end of the render of each input that
+has a surface:
+
+```json
+{
+  "scale_px_per_angstrom": 69.12,
+  "surface_value_scale": 0.18225617,
+  "renders": [
+    {
+      "input": "frame.xyz",
+      "align_rmsd_angstrom": null,
+      "surface": {
+        "file": "points.tsv",
+        "points": 1845,
+        "points_drawn": 1845,
+        "sticks": 4794,
+        "sticks_drawn": 4794,
+        "mesh": "hull",
+        "group_column": "atom",
+        "groups": 18,
+        "value_column": "q_tot",
+        "value_range": [-0.10390272, 0.18225617],
+        "fade_column": "switch",
+        "marked": [509, 1380]
+      }
+    }
+  ]
+}
+```
+
+`surface_value_scale` is the \|value\| drawn as the largest dot, the same
+for every surface of the call. `points` and `sticks` count the file's points
+and the wireframe's sticks, `points_drawn` and `sticks_drawn` those on the
+side that `--surface-side` draws (elements outside the canvas of a detail
+still count). `value_range` is the smallest and the largest value in the
+file. `group_column`, `value_column`, `value_range` and `fade_column` are
+`null` when they do not apply; `marked` lists the numbers of the marked
+points.
 
 `energy_hartree`, `meta`, `aligned_to` and `align_rmsd_angstrom` are `null`
 when they do not apply. `aligned_to` is the 1-based position of the reference.
@@ -355,6 +538,28 @@ seen end-on that leaves no visible segment. Pixel values are rounded to
   from that atom's own displacement exactly as the renderer projects the
   arrow's end; `null` for an atom without a drawn arrow (hidden, or drawn
   length below 0.001 Angstrom). Without `--mode` the key is absent.
+
+**[surface]** With a surface, the layout has a `surface` array after `bonds`
+(the key is absent without one), with one entry per drawn point, in the order
+of the file:
+
+```json
+{
+  "surface": [
+    {"point": 509, "group": 9, "x": 312.16, "y": 281.62, "r": 10.0,
+     "depth": 1.9987, "value": 0.18225617, "side": "front"}
+  ]
+}
+```
+
+`point` is the point's number (the file's `point` column, or its 1-based
+row), `group` its entry in the group column (a number where it is a whole
+number, else text; `null` without groups), `x`, `y` the centre of its dot,
+`r` the dot's radius, `depth` the camera z in Angstrom from the same origin as
+the atoms' `depth`, `value` its value as written in the file (`null` without
+`--surface-value`), and `side` is `front` or `back`. Points on a side that
+`--surface-side` leaves out are not listed; points outside the canvas of a
+detail are. All of it comes from the code that draws the dots.
 
 ## `quickortep info`
 
@@ -433,6 +638,14 @@ listed (default `last`).
   (the Python original fogs any non-zero spread).
 - Label boxes are measured and drawn without room for descenders (element
   symbols and digits have none; a symbol such as `Mg` can touch the box edge).
+
+- **[surface]** A surface is not drawn in the interactive viewer, only by
+  `render`. Its mesh is built per group in a time that grows with the square
+  of the number of points of the group, and its sides with points times
+  spheres: meant for the thousands of points of a molecular cavity.
+- **[surface]** The sides of a surface are decided from the spheres of the
+  groups that have points in the file; a file that holds only part of a
+  surface gives the sides of that part.
 
 ## Not supported (on purpose)
 
@@ -526,3 +739,22 @@ Fourth round (after a second external review):
 39. `label_dir` is the bisector of the largest angular gap (a hint).
 40. `--view-matrix` accepts the summary's JSON form.
 41. More known limitations; the arrowhead rule stated on its own terms.
+
+Point-cloud surfaces and the detail view (**[surface]**, added after the
+four rounds above; nothing changes for a call without the new flags, and the
+JSON gets no new keys then):
+
+42. `--surface FILE[@N]` with `--surface-group`, `--surface-wire`,
+    `--surface-value`, `--surface-value-max`, `--surface-fade`,
+    `--surface-mark`, `--surface-side`, `--surface-style`; the `[surface]`
+    table of the config file.
+43. `--center-atoms LIST` (with `--size`, and `--scale` to zoom in).
+44. Summary: `surface_value_scale`, and `surface` per render. Layout JSON:
+    `surface`, one entry per drawn point.
+45. Shared code: `render::surface` (the drawn elements, merged into the
+    molecule's depth order around `molecule_renderer::draw_all`);
+    `Canvas::draw_line_alpha`, `draw_filled_circle_alpha` and
+    `draw_circle_border_alpha`, translucent primitives with opaque defaults
+    (the X11 canvas is unchanged) that the SVG canvas writes with
+    `stroke-opacity` / `fill-opacity`; `RenderConfig::surface`.
+46. A surface file counts among the files the run reads.

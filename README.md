@@ -107,6 +107,10 @@ quickortep render irc.xyz@first irc.xyz@max irc.xyz@last --ref 2 --bond 3-7:ts@2
 
 # normal mode 1 as arrows, sci-fi colours with depth fog, transparent background
 quickortep render freq.log --mode 1 --theme scifi --fog --transparent -o mode1.png
+
+# a surface given as points (a PCM cavity) as a wireframe over the molecule,
+# dots sized and coloured by a column of the points file
+quickortep render frame.xyz --surface points.tsv --surface-value q_tot --theme scifi -o cavity.png
 ```
 
 `quickortep render --help` lists every option with its default. The full contract (flags, conventions, JSON shapes, exit codes) is in [docs/headless-render.md](docs/headless-render.md), and `quickortep docs` prints it. `quickortep info` on a trajectory or IRC lists the bonds that form or break along it (`bond_changes`).

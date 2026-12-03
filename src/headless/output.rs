@@ -40,8 +40,36 @@ pub struct Summary {
     pub theme: String,
     pub config: String,
     pub scale_px_per_angstrom: f64,
+    /// Only with `--surface-value`: the |value| drawn as the largest dot, the
+    /// same for every surface of the call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface_value_scale: Option<f64>,
     pub renders: Vec<RenderEntry>,
     pub warnings: Vec<String>,
+}
+
+/// The surface of one render (`--surface`), in the summary.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SurfaceEntry {
+    /// The points file, as given.
+    pub file: String,
+    /// Points in the file, and how many of them are drawn (`--surface-side`).
+    pub points: usize,
+    pub points_drawn: usize,
+    /// Sticks of the wireframe, and how many of them are drawn.
+    pub sticks: usize,
+    pub sticks_drawn: usize,
+    /// How the sticks were found: `hull`, `distance` or `off`.
+    pub mesh: String,
+    /// The column that groups the points into spheres, and the number of groups.
+    pub group_column: Option<String>,
+    pub groups: usize,
+    pub value_column: Option<String>,
+    /// Smallest and largest value in the file.
+    pub value_range: Option<[f64; 2]>,
+    pub fade_column: Option<String>,
+    /// Numbers of the marked points.
+    pub marked: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -75,6 +103,9 @@ pub struct RenderEntry {
     pub view_matrix: [[f64; 3]; 3],
     pub aligned_to: Option<usize>,
     pub align_rmsd_angstrom: Option<f64>,
+    /// Only for an input with a surface.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<SurfaceEntry>,
 }
 
 // ── layout JSON (`--meta`) ──
@@ -88,6 +119,26 @@ pub struct Meta {
     pub view_matrix: [[f64; 3]; 3],
     pub atoms: Vec<MetaAtom>,
     pub bonds: Vec<MetaBond>,
+    /// Only for an input with a surface: its drawn points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<Vec<MetaSurfacePoint>>,
+}
+
+/// A drawn point of a surface, in the layout JSON.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MetaSurfacePoint {
+    /// Point number: the file's `point` column, or the 1-based row.
+    pub point: u64,
+    /// The point's group as written in the file (a number where it is one); null without groups.
+    pub group: serde_json::Value,
+    pub x: f64,
+    pub y: f64,
+    pub r: f64,
+    pub depth: f64,
+    /// The value shown by the dot; null without `--surface-value`.
+    pub value: Option<f64>,
+    /// `front` (outward normal towards the viewer) or `back`.
+    pub side: String,
 }
 
 impl Meta {
@@ -104,6 +155,9 @@ impl Meta {
             })
             && self.bonds.iter().all(|b| {
                 [b.length_angstrom, b.x1, b.y1, b.x2, b.y2, b.mid[0], b.mid[1]].iter().all(|&v| f(v))
+            })
+            && self.surface.iter().flatten().all(|p| {
+                f(p.x) && f(p.y) && f(p.r) && f(p.depth) && p.value.is_none_or(f)
             })
     }
 }
@@ -350,10 +404,12 @@ mod tests {
             theme: "print".into(),
             config: "defaults".into(),
             scale_px_per_angstrom: 61.2,
+            surface_value_scale: None,
             renders: vec![],
             warnings: vec![],
         };
         let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("surface"), "no surface keys without a surface: {}", json);
         let keys = ["quickortep", "theme", "config", "scale_px_per_angstrom", "renders", "warnings"];
         let pos: Vec<usize> = keys.iter().map(|k| json.find(&format!("\"{}\"", k)).unwrap()).collect();
         assert!(pos.windows(2).all(|w| w[0] < w[1]), "{}", json);

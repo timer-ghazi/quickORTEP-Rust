@@ -17,4 +17,23 @@ pub trait Canvas {
     fn clear(&mut self, color: Color);
     fn flush(&mut self);
     fn size(&self) -> (u32, u32);
+
+    // ── translucent primitives (surface point clouds) ──
+    // `opacity` runs from 0 (invisible) to 1 (opaque). The defaults draw the
+    // opaque primitive, so a canvas without an alpha channel (the X11 window)
+    // needs no code; the SVG canvas overrides them.
+
+    /// A straight line with flat (butt) ends and an opacity.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_line_alpha(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, thickness: f64, color: Color, _opacity: f64) {
+        self.draw_line(x1, y1, x2, y2, thickness, color);
+    }
+    /// A filled circle with an opacity.
+    fn draw_filled_circle_alpha(&mut self, cx: f64, cy: f64, radius: f64, color: Color, _opacity: f64) {
+        self.draw_filled_circle(cx, cy, radius, color);
+    }
+    /// A circle outline with an opacity.
+    fn draw_circle_border_alpha(&mut self, cx: f64, cy: f64, radius: f64, color: Color, thickness: f64, _opacity: f64) {
+        self.draw_circle_border(cx, cy, radius, color, thickness);
+    }
 }

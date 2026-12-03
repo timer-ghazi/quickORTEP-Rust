@@ -51,7 +51,7 @@ impl ZObject {
 pub const Z_QUANTUM: f64 = 1e-6;
 
 /// Quantised depth: `z` rounded to `Z_QUANTUM`, with -0 folded into +0.
-fn z_key(z: f64) -> f64 {
+pub fn z_key(z: f64) -> f64 {
     (z / Z_QUANTUM).round() + 0.0
 }
 

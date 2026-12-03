@@ -98,6 +98,15 @@ pub fn check_numbers(cf: &ConfigFile) -> Result<(), String> {
     add!(cf.graph, "graph", [thumbnail_width, thumbnail_height, thumbnail_margin]);
     add!(cf.animation, "animation", [default_speed, mode_amplitude]);
 
+    // [surface]: every number has a range (opacities 0 to 1, lengths not negative, ...)
+    if let Some(surface) = &cf.surface {
+        for (key, value) in surface.numbers() {
+            if let Some(v) = value {
+                crate::render::surface::check_number(key, v).map_err(|e| format!("[surface] {}", e))?;
+            }
+        }
+    }
+
     for (section, key, value) in values {
         let Some(v) = value else { continue };
         if !v.is_finite() {
@@ -113,13 +122,17 @@ pub fn check_numbers(cf: &ConfigFile) -> Result<(), String> {
     Ok(())
 }
 
-/// Geometry and sizes always come from the config file; its `[theme]` table
-/// only with `--theme config`, otherwise the named built-in theme's colours.
+/// Geometry and sizes always come from the config file; its colours (the
+/// `[theme]` table and the colours of `[surface]`) only with `--theme
+/// config`, otherwise the named built-in theme's colours.
 /// An unknown `[theme] base` (with `--theme config`) falls back to scifi
 /// with a warning, as in the viewer.
 pub fn render_config(mut cf: ConfigFile, theme: ThemeChoice, warnings: &mut Vec<String>) -> RenderConfig {
     if theme != ThemeChoice::Config {
         cf.theme = Some(ThemeConfig { base: Some(theme.name().to_string()), ..Default::default() });
+        if let Some(surface) = cf.surface.as_mut() {
+            surface.clear_colors();
+        }
     } else if let Some(t) = cf.theme.as_mut() {
         if let Some(base) = t.base.as_ref().filter(|b| !config_file::is_known_theme(b)) {
             warnings.push(format!(
@@ -160,6 +173,33 @@ mod tests {
         assert!(e.contains("[atoms.shadow] offset_x") && e.contains("finite"), "{}", e);
         let e = check_numbers(&parse("[fog]\ndensity = -inf")).unwrap_err();
         assert!(e.contains("[fog] density"), "{}", e);
+    }
+
+    #[test]
+    fn surface_numbers_are_range_checked_and_name_the_key() {
+        assert!(check_numbers(&parse("[surface]\nwire_opacity = 0.4\ndot_max_radius = 0.3\nzoom_limit = 80")).is_ok());
+        let e = check_numbers(&parse("[surface]\nwire_opacity = 1.5")).unwrap_err();
+        assert!(e.contains("[surface] wire_opacity") && e.contains("0 to 1"), "{}", e);
+        let e = check_numbers(&parse("[surface]\ndot_radius = -0.1")).unwrap_err();
+        assert!(e.contains("[surface] dot_radius"), "{}", e);
+        let e = check_numbers(&parse("[surface]\nwire_cutoff = nan")).unwrap_err();
+        assert!(e.contains("[surface] wire_cutoff"), "{}", e);
+        assert!(check_numbers(&parse("[surface]\nzoom_limit = 0")).is_err());
+    }
+
+    #[test]
+    fn surface_colours_of_the_config_need_theme_config() {
+        let text = "[surface]\nwire_color = [1, 2, 3]\nwire_width = 0.05";
+        let mut w = Vec::new();
+        // a named theme: its own colours, the file's sizes
+        let rc = render_config(parse(text), ThemeChoice::Print, &mut w);
+        assert_eq!(rc.surface.wire_color, RenderConfig::print().surface.wire_color);
+        assert_eq!(rc.surface.wire_width, 0.05);
+        // --theme config: the file's colours too
+        let rc = render_config(parse(text), ThemeChoice::Config, &mut w);
+        assert_eq!(rc.surface.wire_color, crate::render::color::Color::new(1, 2, 3));
+        assert_eq!(rc.surface.wire_width, 0.05);
+        assert!(w.is_empty());
     }
 
     #[test]
