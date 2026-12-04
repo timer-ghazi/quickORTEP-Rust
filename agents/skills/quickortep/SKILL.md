@@ -1,6 +1,6 @@
 ---
 name: quickortep
-description: Use whenever a molecular structure has to be drawn - a figure of a molecule, transition state, complex or reaction path for a slide deck, paper, report or web page, or a picture to check a geometry - from an .xyz/.trj file or a Gaussian/ORCA output. Renders ORTEP-style ball-and-stick pictures (SVG and PNG) in Qadir's quickORTEP style with the `quickortep render` command. Use it instead of writing drawing code or using draw_xyz.py, matplotlib, RDKit or PyMOL for structure pictures.
+description: Use whenever a molecular structure has to be drawn - a figure of a molecule, transition state, complex or reaction path for a slide deck, paper, report or web page, or a picture to check a geometry - from an .xyz/.trj file or a Gaussian/ORCA output. Renders ORTEP-style ball-and-stick pictures (SVG and PNG) in Qadir's quickORTEP style with the `quickortep render` command; to highlight one part (a reaction centre, an active site) it dims the rest. Use it instead of writing drawing code or using draw_xyz.py, matplotlib, RDKit or PyMOL for structure pictures.
 ---
 
 # quickORTEP renders
@@ -126,7 +126,8 @@ Cage-like or crowded molecules often need a tilt after the automatic view
 
 For a figure about one part of a molecule (a reaction centre, an –SNO
 group, an active site), dim the rest instead of hiding it: the context stays
-recognisable, the eye goes to the bright part.
+recognisable, the eye goes to the bright part. This is the way to highlight
+atoms: do not recolour them or edit the output.
 
 ```bash
 # keep atoms 1-6 bright, fade every other atom towards the background
@@ -140,7 +141,8 @@ quickortep render complex.xyz --dim 21-29 -o fig.png
   from `info`.
 - A dimmed atom's fill, outline, label and arrow fade, and so does its half
   of each bond: a bond leaving the bright part changes colour in its middle.
-  Selection rings and surfaces are not dimmed. Nothing moves or changes size.
+  Rings from `--select-atoms` and surfaces are not dimmed. Nothing moves or
+  changes size.
 - `--dim-strength F` (0 to 1, default 0.65) sets how far the dimmed part
   fades: about 0.5 keeps more of the context, 0.8 leaves a ghost.
 - The fade goes towards the theme's background colour, also with
@@ -263,9 +265,10 @@ level; per render `frame`, `atoms_drawn`, bond counts by kind, `canvas`,
 output paths, `view_matrix`, `aligned_to`, `align_rmsd_angstrom`; with a
 surface also `surface_value_scale` and per render `surface` (points and
 sticks drawn, the value range); with `--dim` or `--focus` per render
-`atoms_dimmed`. Read the warnings. Exit status 0 = written, 2 = bad arguments (the message says what is
-accepted), 1 = other failure. Keep the command line next to the figure
-(speaker notes, caption source, a comment), so it can be regenerated.
+`atoms_dimmed`. Read the warnings. Exit status 0 = written, 2 = bad
+arguments (the message says what is accepted), 1 = other failure. Keep the
+command line next to the figure (speaker notes, caption source, a comment),
+so it can be regenerated.
 
 ## Before you hand over a figure
 
